@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use dashmap::DashMap;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, Mutex, Notify};
 use webrtc::peer_connection::RTCPeerConnection;
 use webrtc::rtp::packet::Packet;
 use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
@@ -44,6 +44,9 @@ pub(crate) struct ForwarderState {
     /// Bounded RTP packet channel; dropped packets are accounted for via
     /// the `on_packet_dropped` host callback (if installed).
     pub tx: mpsc::Sender<Packet>,
+    /// Stops the source reader when the publisher unpublishes the track;
+    /// `read_rtp` would otherwise block until the PeerConnection closes.
+    pub shutdown: Arc<Notify>,
 }
 
 /// Internal handle to a peer's media session.

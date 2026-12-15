@@ -25,6 +25,7 @@ use crate::signal::Outbound;
 use super::catchup::catchup_existing_tracks;
 use super::data_channel::install_on_data_channel;
 use super::tracks::install_on_track;
+use super::unpublish::{prune_unpublished_tracks, published_track_ids};
 
 /// Builds the [`RTCConfiguration`] for a new PC from the SFU config.
 pub(super) fn build_rtc_config(ice_servers: &[String]) -> RTCConfiguration {
@@ -94,6 +95,7 @@ pub(crate) async fn handle_offer(
         if let Some(pc) = existing {
             let session = RTCSessionDescription::offer(sdp_str)
                 .map_err(|e| SfuError::InvalidSdp(e.to_string()))?;
+            let published = session.unmarshal().ok().map(|d| published_track_ids(&d));
             pc.set_remote_description(session).await?;
             let answer = pc.create_answer(None).await?;
             pc.set_local_description(answer.clone()).await?;
@@ -107,6 +109,9 @@ pub(crate) async fn handle_offer(
                     "sink delivery (answer/reneg) failed for {}: {:?}",
                     peer_id, e
                 );
+            }
+            if let Some(published) = published {
+                prune_unpublished_tracks(&inner, &peer_id, &room_id, &published).await;
             }
             return Ok(());
         }

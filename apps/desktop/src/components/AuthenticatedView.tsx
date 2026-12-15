@@ -66,19 +66,16 @@ const AuthenticatedView: FC = () => {
         isDeafened: voice.isDeafened,
     });
 
-    /** Forward captured screen stream to the SFU peer connection */
+    /** Keep the SFU publication in sync with the capture, however it ends (button or browser "stop sharing"). */
     useEffect(() => {
         if (screenStream) voice.addScreenTrack(screenStream);
+        else voice.removeScreenTrack();
     }, [screenStream]);
 
     const handleToggleStream = useCallback(async () => {
-        if (isStreaming) {
-            voice.removeScreenTrack();
-            stopCapture();
-        } else {
-            await startCapture();
-        }
-    }, [isStreaming, startCapture, stopCapture, voice]);
+        if (isStreaming) stopCapture();
+        else await startCapture();
+    }, [isStreaming, startCapture, stopCapture]);
 
     const friendsBar = useFriendsBar();
     const { setActiveChannelId: setChatChannelId } = useChatStore();

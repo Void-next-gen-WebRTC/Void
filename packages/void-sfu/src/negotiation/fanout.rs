@@ -5,10 +5,10 @@
 // GPL-3.0-or-later.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! RTP fan-out workers and per-source jitter buffer reader.
+//! RTP fan-out workers and per-source reader.
 //!
 //! This module owns the hot data path: every incoming RTP packet flows
-//! through [`spawn_source_reader`] (jitter-buffered) into a bounded mpsc
+//! through [`spawn_source_reader`] into a bounded mpsc
 //! channel, then through [`spawn_fan_out_worker`] which evaluates the
 //! configured [`PacketInterceptor`] chain on ingress and on egress before
 //! writing to each destination track.
@@ -17,57 +17,41 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use dashmap::DashMap;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use tracing::debug;
 use webrtc::rtp::packet::Packet;
-use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
 use webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP;
 use webrtc::track::track_local::TrackLocalWriter;
 
 use crate::extension::{Direction, InterceptOutcome, PacketContext, PacketInterceptor};
 use crate::id::{MediaSourceId, PeerId, RoomId};
-use crate::jitter::JitterBuffer;
 use crate::sfu::SfuInner;
 use crate::stats::ForwardingStats;
 
-/// Reads RTP packets from a remote track, runs them through a jitter buffer
-/// keyed by the negotiated codec clock rate, and forwards them on a bounded
-/// mpsc channel consumed by [`spawn_fan_out_worker`].
+/// Reads RTP packets from a remote track and forwards them unchanged on a
+/// bounded mpsc channel consumed by [`spawn_fan_out_worker`].
+///
+/// No buffering happens here on purpose: receivers run their own jitter
+/// buffer, and holding packets in the relay only adds latency and breaks
+/// NACK/PLI timing.
 pub(super) fn spawn_source_reader(
     track: Arc<webrtc::track::track_remote::TrackRemote>,
     tx_track: mpsc::Sender<Packet>,
-    config: &crate::config::SfuConfig,
-    codec: RTCRtpCodecCapability,
+    shutdown: Arc<Notify>,
 ) {
-    // Per-track jitter parameters: derive clock rate from the negotiated
-    // codec capability (Opus 48k, VP8/VP9/H264/AV1 90k, …) and allow a
-    // host-supplied override keyed by MIME type.
-    let mime_lower = codec.mime_type.to_ascii_lowercase();
-    let override_policy = config
-        .jitter_overrides
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(&mime_lower))
-        .map(|(_, v)| v.clone());
-
-    let playout = override_policy
-        .as_ref()
-        .map(|p| p.playout_ms)
-        .unwrap_or(config.jitter_playout_ms);
-    let clock = override_policy
-        .as_ref()
-        .and_then(|p| p.clock_rate)
-        .unwrap_or(codec.clock_rate);
-
     tokio::spawn(async move {
-        let mut jitter = JitterBuffer::new(playout, clock);
-        while let Ok((packet, _)) = track.read_rtp().await {
-            jitter.push(packet);
-            while let Some(p) = jitter.pop() {
-                if tx_track.try_send(p).is_err() {
-                    // Bounded channel full — packet dropped on purpose to
-                    // protect the worker. Hosts can wire a metric later.
-                    debug!("RTP fan-in queue full; dropping packet");
-                }
+        loop {
+            let packet = tokio::select! {
+                _ = shutdown.notified() => break,
+                read = track.read_rtp() => match read {
+                    Ok((packet, _)) => packet,
+                    Err(_) => break,
+                },
+            };
+            if tx_track.try_send(packet).is_err() {
+                // Bounded channel full — packet dropped on purpose to
+                // protect the worker.
+                debug!("RTP fan-in queue full; dropping packet");
             }
         }
     });

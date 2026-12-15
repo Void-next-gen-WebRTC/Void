@@ -66,6 +66,17 @@ impl SignalSink for WsPeerSink {
                 stream_id,
                 kind,
             },
+            Outbound::TrackUnmap {
+                source_peer,
+                track_id,
+                stream_id,
+                kind,
+            } => ServerMessage::TrackUnmap {
+                user_id: source_peer.to_string(),
+                track_id,
+                stream_id,
+                kind,
+            },
         };
 
         let payload = serialize_message(&server_msg)

@@ -192,6 +192,21 @@ fn serialize_track_map() {
 }
 
 #[test]
+fn serialize_track_unmap() {
+    let msg = ServerMessage::TrackUnmap {
+        user_id: "u1".into(),
+        track_id: "t1".into(),
+        stream_id: "s1".into(),
+        kind: "video".into(),
+    };
+    let json = serde_json::to_value(&msg).unwrap();
+    assert_eq!(json["type"], "track-unmap");
+    assert_eq!(json["userId"], "u1");
+    assert_eq!(json["streamId"], "s1");
+    assert_eq!(json["kind"], "video");
+}
+
+#[test]
 fn serialize_peer_state() {
     let msg = ServerMessage::PeerState {
         channel_id: "ch1".into(),

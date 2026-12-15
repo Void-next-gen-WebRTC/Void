@@ -5,38 +5,18 @@
 // GPL-3.0-or-later.
 // SPDX-License-Identifier: BUSL-1.1
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::extension::{CodecPolicy, DataChannelInterceptor, PacketInterceptor};
 
-/// Per-codec jitter buffer override. The `clock_rate` defaults to the value
-/// advertised by the codec capability (e.g. 48000 for Opus, 90000 for
-/// VP8/VP9/H264/AV1) so most hosts only need to tweak `playout_ms`.
-#[derive(Debug, Clone)]
-pub struct JitterPolicy {
-    pub playout_ms: u32,
-    pub clock_rate: Option<u32>,
-}
-
 /// Static configuration for an [`crate::Sfu`] instance.
 ///
-/// Defaults are sensible for low-latency real-time media. The jitter clock
-/// rate is no longer global: it is derived per-track from the negotiated
-/// codec capability, and overrides can be supplied per MIME type via
-/// [`SfuConfig::jitter_overrides`].
+/// Defaults are sensible for low-latency real-time media.
 #[derive(Clone)]
 pub struct SfuConfig {
     /// ICE servers exposed in every PeerConnection configuration.
     pub ice_servers: Vec<String>,
-
-    /// Default jitter buffer playout delay in milliseconds.
-    pub jitter_playout_ms: u32,
-
-    /// Optional per-MIME-type jitter overrides (e.g. `"audio/opus"`,
-    /// `"video/VP8"`). Lookup is case-insensitive on the MIME type.
-    pub jitter_overrides: HashMap<String, JitterPolicy>,
 
     /// Bounded RTP forwarding channel capacity per source track.
     pub rtp_channel_capacity: usize,
@@ -63,8 +43,6 @@ impl std::fmt::Debug for SfuConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SfuConfig")
             .field("ice_servers", &self.ice_servers)
-            .field("jitter_playout_ms", &self.jitter_playout_ms)
-            .field("jitter_overrides", &self.jitter_overrides)
             .field("rtp_channel_capacity", &self.rtp_channel_capacity)
             .field("stats_flush_interval", &self.stats_flush_interval)
             .field(
@@ -87,8 +65,6 @@ impl Default for SfuConfig {
     fn default() -> Self {
         Self {
             ice_servers: vec!["stun:stun.l.google.com:19302".to_string()],
-            jitter_playout_ms: 30,
-            jitter_overrides: HashMap::new(),
             rtp_channel_capacity: 500,
             stats_flush_interval: Duration::from_millis(500),
             interceptors: Vec::new(),

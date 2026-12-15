@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use dashmap::DashMap;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use tracing::{debug, info, warn};
 use webrtc::rtp::packet::Packet;
 use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
@@ -61,6 +61,7 @@ pub(super) fn install_on_track(
             let (tx_track, rx_track) = mpsc::channel::<Packet>(inner.config.rtp_channel_capacity);
 
             let dest_tracks = Arc::new(DashMap::<PeerId, Arc<TrackLocalStaticRTP>>::new());
+            let shutdown = Arc::new(Notify::new());
 
             let forwarder = Arc::new(ForwarderState {
                 media_source_id: media_source_id.clone(),
@@ -72,6 +73,7 @@ pub(super) fn install_on_track(
                 ssrc,
                 destination_tracks: Arc::clone(&dest_tracks),
                 tx: tx_track.clone(),
+                shutdown: Arc::clone(&shutdown),
             });
 
             // Register the forwarder atomically.
@@ -101,8 +103,8 @@ pub(super) fn install_on_track(
             )
             .await;
 
-            // Source RTP reader -> jitter buffer -> bounded channel.
-            spawn_source_reader(track, tx_track, &inner.config, codec.clone());
+            // Source RTP reader -> bounded channel.
+            spawn_source_reader(track, tx_track, shutdown);
 
             // Bounded channel -> fan-out to destination tracks.
             spawn_fan_out_worker(

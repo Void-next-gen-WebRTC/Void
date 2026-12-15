@@ -24,5 +24,6 @@ mod fanout;
 mod handlers;
 mod renegotiate;
 mod tracks;
+mod unpublish;
 
 pub(crate) use handlers::{handle_answer, handle_ice, handle_offer};
