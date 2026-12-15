@@ -125,25 +125,48 @@ export function useSfuConnection({
     const makingOfferRef = useRef<boolean>(false);
     const ignoreOfferRef = useRef<boolean>(false);
     const isSettingRemoteAnswerPendingRef = useRef<boolean>(false);
+    // The SFU starts trickling candidates as soon as it sets its local
+    // description, which can be before its answer reaches us.
+    const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
 
-    const removeScreenTrack = useCallback(() => {
-        if (screenStreamRef.current) {
-            screenStreamRef.current.getTracks().forEach(t => t.stop());
-            screenStreamRef.current = null;
+    const flushPendingIce = useCallback(async (pc: RTCPeerConnection) => {
+        const _queued = pendingIceRef.current;
+        pendingIceRef.current = [];
+        for (const c of _queued) {
+            try {
+                await pc.addIceCandidate(c);
+            } catch (err) {
+                console.warn('ICE add failed:', err);
+            }
         }
     }, []);
 
-    const addScreenTrack = useCallback(async (stream: MediaStream) => {
+    const screenSenderRef = useRef<RTCRtpSender | null>(null);
+
+    // Capture lifecycle (stopping tracks) belongs to StreamContext; these two
+    // only (un)publish the screen track on the SFU connection.
+    const removeScreenTrack = useCallback(() => {
+        const pc = sfuConnectionRef.current;
+        const sender = screenSenderRef.current;
+        screenSenderRef.current = null;
+        screenStreamRef.current = null;
+        // Renegotiates: the SFU sees the m-line go recvonly/inactive, drops
+        // the forwarder and sends `track-unmap` to the other peers.
+        if (pc && sender && pc.signalingState !== 'closed') pc.removeTrack(sender);
+    }, []);
+
+    const addScreenTrack = useCallback((stream: MediaStream) => {
         screenStreamRef.current = stream;
         const videoTrack = stream.getVideoTracks()[0];
-        if (videoTrack) {
-            videoTrack.onended = () => removeScreenTrack();
-            if (sfuConnectionRef.current) {
-                // Use addTransceiver for consistency with audio tracks.
-                sfuConnectionRef.current.addTransceiver(videoTrack, { direction: 'sendonly', streams: [stream] });
-            }
+        const pc = sfuConnectionRef.current;
+        if (!videoTrack || !pc) return;
+        if (screenSenderRef.current) {
+            screenSenderRef.current.replaceTrack(videoTrack)
+                .catch(err => console.warn('[VOICE] replaceTrack failed:', err));
+        } else {
+            screenSenderRef.current = pc.addTransceiver(videoTrack, { direction: 'sendonly', streams: [stream] }).sender;
         }
-    }, [removeScreenTrack]);
+    }, []);
 
     const connectSFU = useCallback(async () => {
         console.log('[VOICE] connectSFU — creating PeerConnection');
@@ -180,6 +203,8 @@ export function useSfuConnection({
         makingOfferRef.current = false;
         ignoreOfferRef.current = false;
         isSettingRemoteAnswerPendingRef.current = false;
+        pendingIceRef.current = [];
+        screenSenderRef.current = null;
 
         // Wait for local stream to be ready (with retries to handle race conditions)
         let retries = 50; // ~2.5s timeout (50 * 50ms)
@@ -202,7 +227,10 @@ export function useSfuConnection({
         local.getAudioTracks().forEach(t => pc.addTransceiver(t, { direction: 'sendrecv', streams: [local] }));
 
         const screen = screenStreamRef.current;
-        if (screen) screen.getVideoTracks().forEach(t => pc.addTransceiver(t, { direction: 'sendrecv', streams: [screen] }));
+        const screenTrack = screen?.getVideoTracks()[0];
+        if (screen && screenTrack) {
+            screenSenderRef.current = pc.addTransceiver(screenTrack, { direction: 'sendrecv', streams: [screen] }).sender;
+        }
 
         // Log track status before proceeding
         console.log('[VOICE] connectSFU tracks added:', {
@@ -363,6 +391,25 @@ export function useSfuConnection({
                     });
                     break;
                 }
+                case 'track-unmap': {
+                    // The SFU sends this before any later track-map from the
+                    // same publisher, so dropping by userId cannot hit a newer share.
+                    const _drop = (prev: Map<string, MediaStream>) => {
+                        if (!prev.has(msg.userId)) return prev;
+                        const _next = new Map(prev);
+                        _next.delete(msg.userId);
+                        return _next;
+                    };
+                    if (msg.kind === 'audio') setRemoteStreams(_drop);
+                    else if (msg.kind === 'video') setRemoteVideoStreams(_drop);
+                    // A leftover entry would be picked up by the "unique by kind"
+                    // fallbacks and pin someone else's next track on this user.
+                    deletePendingTrackMap(msg.trackId);
+                    deletePendingTrackMap(msg.streamId);
+                    deleteOrphanStream(msg.trackId);
+                    deleteOrphanStream(msg.streamId);
+                    break;
+                }
                 case 'offer': {
                     if (!sfuConnectionRef.current) await connectSFU();
                     const _pc = sfuConnectionRef.current!;
@@ -395,6 +442,7 @@ export function useSfuConnection({
                     } else {
                         await _pc.setRemoteDescription(_offerInit);
                     }
+                    await flushPendingIce(_pc);
                     const _answer = await _pc.createAnswer();
                     await _pc.setLocalDescription(_answer);
                     // Send raw SDP string (see comment in onnegotiationneeded).
@@ -419,12 +467,17 @@ export function useSfuConnection({
                     } finally {
                         isSettingRemoteAnswerPendingRef.current = false;
                     }
+                    await flushPendingIce(_pc);
                     break;
                 }
                 case 'ice':
                     if (sfuConnectionRef.current && msg.candidate) {
+                        if (!sfuConnectionRef.current.remoteDescription) {
+                            pendingIceRef.current.push(msg.candidate);
+                            break;
+                        }
                         try {
-                            await sfuConnectionRef.current.addIceCandidate(new RTCIceCandidate(msg.candidate));
+                            await sfuConnectionRef.current.addIceCandidate(msg.candidate);
                         } catch (err) {
                             // Tolerate ICE errors during rollback — they are expected
                             // and would otherwise spam the console.
@@ -482,7 +535,7 @@ export function useSfuConnection({
                     break;
             }
         } catch (e) { console.error("Signal parsing error:", e); }
-    }, [connectSFU, sendSignal, addToast, userIdRef, usernameRef, setParticipants, setChannelStartedAt, setRemoteStreams, setRemoteVideoStreams, setChatMessages, setBandwidthStats, setError]);
+    }, [connectSFU, flushPendingIce, sendSignal, addToast, userIdRef, usernameRef, setParticipants, setChannelStartedAt, setRemoteStreams, setRemoteVideoStreams, setChatMessages, setBandwidthStats, setError]);
 
     return {
         sfuConnectionRef, screenStreamRef,

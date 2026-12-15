@@ -54,9 +54,9 @@ erDiagram
 
 | Association | Cardinalité | Règle métier |
 |---|---|---|
-| USER → FRIEND_REQUEST (from) | 1,N — Un user peut envoyer 0..N demandes | |
-| USER → FRIEND_REQUEST (to) | 1,N — Un user peut recevoir 0..N demandes | |
-| USER → SERVER (owner) | 1,N — Un user peut posséder 0..N serveurs | |
+| USER → FRIEND_REQUEST (from) | 0,N — Un user peut envoyer 0..N demandes | |
+| USER → FRIEND_REQUEST (to) | 0,N — Un user peut recevoir 0..N demandes | |
+| USER → SERVER (owner) | 0,N — Un user peut posséder 0..N serveurs | |
 | USER ↔ SERVER (member) | N:M — Un user peut rejoindre N serveurs, un serveur a M membres | |
 | SERVER → SERVER_CHANNEL | 1,N — Un serveur contient 1..N channels | |
 
@@ -286,7 +286,13 @@ cp auth_store_backup.db auth_store.db
 
 ### Pourquoi un moteur In-Memory plutôt qu'un SGBDR classique ?
 
-Le MCD et le MLD ci-dessus démontrent la **maîtrise de la conception relationnelle**.
+Le MCD et le MLD ci-dessus démontrent la **maîtrise de la conception relationnelle** :
+schéma conforme aux règles du relationnel, normalisation justifiée jusqu'en 3NF, script DDL
+exécuté et vérifié sur une instance SQLite réelle (voir jeu d'essai, section 4). Cette compétence
+est donc acquise indépendamment du choix technique retenu en production, détaillé et justifié
+ci-après : il ne s'agit pas d'un renoncement au modèle relationnel, mais d'une décision
+d'architecture documentée, prise en toute connaissance de cause.
+
 L'implémentation en production utilise cependant un **moteur de stockage sur mesure**
 (DashMap + Protobuf) pour les raisons suivantes :
 

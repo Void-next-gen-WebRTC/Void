@@ -38,6 +38,15 @@ pub enum Outbound {
         stream_id: String,
         kind: String,
     },
+    /// The publisher stopped sending a track previously announced with
+    /// [`Outbound::TrackMap`] (e.g. screen share ended). Clients should drop
+    /// any UI bound to it.
+    TrackUnmap {
+        source_peer: PeerId,
+        track_id: String,
+        stream_id: String,
+        kind: String,
+    },
 }
 
 /// Implemented by the host application to deliver outbound messages.

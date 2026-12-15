@@ -24,6 +24,18 @@
 #    them via static-auth-secret) — generate one with `openssl rand -hex 32`.
 #    Without it, clients get STUN-only ICE and voice/stream fails behind
 #    symmetric/CGNAT NATs (the cross-account bug this TURN deployment fixes).
+#
+#    Oracle Cloud Security List — ports needed for the coturn DaemonSets:
+#      TCP+UDP 3478          TURN control channel (main coturn container)
+#      UDP     11000-11040   TURN relay range, 3478 instance (inside the
+#                             existing 10000-20000 "WebRTC Media Streams" rule)
+#      UDP     11041-11081   TURN relay range, 443 instance (same rule, no
+#                             new entry needed)
+#      UDP     443           TURN-over-443 fallback (coturn-443 container).
+#                             TCP 443 is presumably already open for HTTPS,
+#                             but that's a separate rule from UDP 443 — check
+#                             it explicitly, most default security lists only
+#                             open TCP/443 and won't cover this.
 #    kubectl create secret generic void-signaling-secrets \
 #      --from-literal=JWT_SECRET='<secrets.JWT_SECRET>' \
 #      --from-literal=PUBLIC_IP='<secrets.PUBLIC_IP>' \
@@ -641,8 +653,13 @@ spec:
             # public IP) rather than PUBLIC_IP directly, so no extra secret lookup
             # is needed here. Must match the coturn DaemonSet's static-auth-secret
             # below (same void-signaling-secrets/TURN_SECRET key).
+            # Comma-separated (turn.rs splits on ','): the 3478 URL is the normal
+            # path; the 443 URL (?transport=udp, matching the coturn-443 container's
+            # no-tcp UDP-only listener) is a fallback for networks that block
+            # arbitrary UDP ports but always allow 443. Same TURN_SECRET validates
+            # credentials against either — the client tries both candidates.
             - name: TURN_URLS
-              value: "turn:api.${DOMAIN}:3478"
+              value: "turn:api.${DOMAIN}:3478,turn:api.${DOMAIN}:443?transport=udp"
             - name: TURN_SECRET
               valueFrom:
                 secretKeyRef:
@@ -746,6 +763,18 @@ spec:
 # the signaling server mints "{expiry}:{userId}" / HMAC-SHA1(secret) pairs
 # (see packages/signaling-server/src/turn.rs) and coturn independently
 # recomputes the same HMAC to validate them — no shared DB, no RPC.
+#
+# Two templates now: the original 3478 listener, plus a second one bound
+# to UDP/443. Restrictive networks (campus/corporate firewalls) frequently
+# default-deny outbound UDP to "unrecognized" ports but always allow 443,
+# since that's where HTTPS/QUIC lives. Running a second coturn process on
+# 443 gives clients on such networks a fallback path — same static secret,
+# so the signaling server can hand out both URLs from one TURN_URLS value
+# and either one validates against the same HMAC. This is plain TURN (no
+# TLS/DTLS) for now — just enough to test whether the port number alone is
+# what's being filtered; if a stricter DPI firewall still blocks it (by
+# inspecting the payload, not just the port), the next step would be real
+# DTLS on 443 reusing the void-tls-certs cert.
 # ============================================================
 apiVersion: v1
 kind: ConfigMap
@@ -778,6 +807,37 @@ data:
     no-tlsv1_1
     # This is a media relay, not a general-purpose proxy — refuse to relay
     # towards RFC1918/loopback/link-local ranges (SSRF-style abuse guard).
+    denied-peer-ip=0.0.0.0-0.255.255.255
+    denied-peer-ip=10.0.0.0-10.255.255.255
+    denied-peer-ip=100.64.0.0-100.127.255.255
+    denied-peer-ip=127.0.0.0-127.255.255.255
+    denied-peer-ip=169.254.0.0-169.254.255.255
+    denied-peer-ip=172.16.0.0-172.31.255.255
+    denied-peer-ip=192.0.0.0-192.0.0.255
+    denied-peer-ip=192.168.0.0-192.168.255.255
+    denied-peer-ip=198.18.0.0-198.19.255.255
+    no-multicast-peers
+
+  turnserver-443.conf.tpl: |
+    listening-port=443
+    # no-tcp: Traefik's k3s svclb already binds TCP/443 on this node for
+    # HTTPS ingress (see IngressRoute below) — a second process trying to
+    # bind TCP/443 would fail to start. UDP/443 is untouched by Traefik
+    # (HTTPS ingress is TCP-only here), so this coturn instance only takes
+    # the UDP side of port 443, which is exactly the path we need to test.
+    no-tcp
+    # Separate relay range from the 3478 instance so the two coturn
+    # processes never contend for the same port. Still inside the existing
+    # Oracle Security List 10000-20000 UDP rule — no new rule needed here.
+    min-port=11041
+    max-port=11081
+    fingerprint
+    lt-cred-mech
+    use-auth-secret
+    static-auth-secret=REPLACE_TURN_SECRET
+    realm=REPLACE_DOMAIN
+    external-ip=REPLACE_EXTERNAL_IP
+    no-cli
     denied-peer-ip=0.0.0.0-0.255.255.255
     denied-peer-ip=10.0.0.0-10.255.255.255
     denied-peer-ip=100.64.0.0-100.127.255.255
@@ -844,6 +904,10 @@ spec:
               sed -i "s|REPLACE_TURN_SECRET|${TURN_SECRET}|g"   /etc/coturn-rendered/turnserver.conf
               sed -i "s|REPLACE_EXTERNAL_IP|${PUBLIC_IP}|g"     /etc/coturn-rendered/turnserver.conf
               sed -i "s|REPLACE_DOMAIN|${DOMAIN}|g"             /etc/coturn-rendered/turnserver.conf
+              cp /etc/coturn-tpl/turnserver-443.conf.tpl /etc/coturn-rendered/turnserver-443.conf
+              sed -i "s|REPLACE_TURN_SECRET|${TURN_SECRET}|g"   /etc/coturn-rendered/turnserver-443.conf
+              sed -i "s|REPLACE_EXTERNAL_IP|${PUBLIC_IP}|g"     /etc/coturn-rendered/turnserver-443.conf
+              sed -i "s|REPLACE_DOMAIN|${DOMAIN}|g"             /etc/coturn-rendered/turnserver-443.conf
               echo "coturn config rendered successfully."
           env:
             - name: TURN_SECRET
@@ -886,6 +950,40 @@ spec:
             # containerPort entries; with hostNetwork: true coturn binds it
             # directly on the host, so no port-mapping declaration is
             # required for traffic to flow — this is purely informational.
+
+          volumeMounts:
+            - name: turn-config-rendered
+              mountPath: /etc/coturn
+              readOnly: true
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+
+        # Second coturn process, UDP/443 only (no-tcp in its config — see
+        # ConfigMap comment above for why TCP/443 is off-limits here).
+        # Firewall-bypass fallback for networks that block arbitrary UDP
+        # ports but always allow 443. Same static-auth-secret as the 3478
+        # instance, so a single minted credential (see turn.rs) validates
+        # against either one — the client just gets both URLs to try.
+        - name: coturn-443
+          image: coturn/coturn:4.6.2-r2
+          args:
+            - "-c"
+            - "/etc/coturn/turnserver-443.conf"
+            - "--no-cli"
+
+          ports:
+            - name: turn-udp-443
+              containerPort: 443
+              protocol: UDP
+              hostPort: 443
+            # Relay range (11041-11081) isn't expressible as discrete
+            # containerPort entries — same rationale as the 3478 instance.
 
           volumeMounts:
             - name: turn-config-rendered

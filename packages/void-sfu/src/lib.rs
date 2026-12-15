@@ -56,7 +56,6 @@ mod error;
 mod extension;
 mod forwarder;
 mod id;
-mod jitter;
 mod metrics;
 mod models;
 mod negotiation;
@@ -66,7 +65,7 @@ mod sfu;
 mod signal;
 mod stats;
 
-pub use config::{JitterPolicy, SfuConfig};
+pub use config::SfuConfig;
 pub use error::{SfuError, SfuResult};
 pub use extension::{
     CodecPolicy, DataChannelContext, DataChannelInterceptor, DataChannelOutcome, Direction,
@@ -79,12 +78,3 @@ pub use room::RoomPeer;
 pub use sfu::{JoinSnapshot, Sfu};
 pub use signal::{Outbound, RoomEvent, RoomObserver, SignalSink};
 pub use stats::ForwardingStats;
-
-/// Bench-only re-exports. Enabled with `--features bench`.
-/// Never use these in production code; they expose internal types whose
-/// API is not covered by semver.
-#[cfg(feature = "bench")]
-#[doc(hidden)]
-pub mod __bench_jitter {
-    pub use crate::jitter::JitterBuffer;
-}

@@ -174,6 +174,13 @@ pub enum ServerMessage {
         kind: String,
     },
     #[serde(rename_all = "camelCase")]
+    TrackUnmap {
+        user_id: String,
+        track_id: String,
+        stream_id: String,
+        kind: String,
+    },
+    #[serde(rename_all = "camelCase")]
     Chat {
         channel_id: String,
         from: String,
