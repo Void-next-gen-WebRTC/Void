@@ -1,0 +1,29 @@
+{
+  "name": "schema-to-ts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Generates TypeScript types from JSON Schema (the subset emitted by schemars).",
+  "type": "module",
+  "bin": {
+    "schema-to-ts": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.2",
+    "typescript": "~5.8.3",
+    "vitest": "^4.1.4"
+  }
+}

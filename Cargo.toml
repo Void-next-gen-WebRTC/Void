@@ -2,6 +2,7 @@
 members = [
   "apps/desktop/src-tauri",
   "packages/core-wasm",
+  "packages/schema-export",
   "packages/signaling-server",
   "packages/void-sfu"
 ]

@@ -27,7 +27,7 @@ graph TB
     end
 
     subgraph "Signaling Server — Rust"
-        SFU["SFU Engine<br/>webrtc-rs · JitterBuffer"]
+        SFU["SFU Engine<br/>webrtc-rs · RTP forwarding"]
         AUTH["Auth Module<br/>JWT · Argon2id"]
         FRIENDS["Friends Module<br/>CRUD + pending requests"]
         STORE["Protobuf Store<br/>DashMap → .bin flush"]
@@ -61,6 +61,7 @@ graph TB
 | **Auth** | Ed25519 (local keypair), Argon2id, JWT HS256 |
 | **Observability** | Prometheus, Grafana, Alertmanager |
 | **Serialization** | Protobuf (prost) with JSON fallback |
+| **Type contract** | schemars (Rust → JSON Schema) → `schema-to-ts` (JSON Schema → TypeScript) |
 
 ## Monorepo Structure
 
@@ -68,12 +69,15 @@ graph TB
 void/
 ├── apps/desktop/              # Tauri + React + Vite desktop app
 │   ├── src/                   # React frontend (contexts, hooks, components)
+│   │   └── types/generated/   # TS types generated from the Rust structs (pnpm gen:types)
 │   ├── src-tauri/             # Rust backend (identity, Bento layout, TLS)
 │   └── public/worker/         # Compiled audio worklets
 ├── packages/
 │   ├── core-wasm/             # Rust → WASM (DSP, codec, video, network)
-│   ├── void-sfu/               # SFU engine (webrtc-rs): ICE/SDP, RTP/SCTP forwarding
-│   └── signaling-server/      # Rust REST + WS signaling, embeds void-sfu
+│   ├── void-sfu/              # SFU engine (webrtc-rs): ICE/SDP, RTP/SCTP forwarding
+│   ├── signaling-server/      # Rust REST + WS signaling, embeds void-sfu
+│   ├── schema-export/         # Exports the JSON Schema of the front-facing Rust types
+│   └── schema-to-ts/          # JSON Schema → TypeScript generator (TS library + CLI)
 ├── docs/                      # Documentation hub — see docs/README.md
 ├── docker/                    # Prometheus, Grafana, Alertmanager configs
 ├── Cargo.toml                 # Rust workspace
@@ -128,8 +132,29 @@ sequenceDiagram
     C->>WS: { type: "ice", candidate }
     SFU->>PC: add ICE candidate
 
-    Note over SFU,PC: Tracks forwarded via ForwarderState + JitterBuffer (30ms)
-    SFU-->>C: { type: "trackMap", userId, trackId, kind }
+    Note over SFU,PC: RTP relayed as-is via ForwarderState (receivers run their own jitter buffer)
+    SFU-->>C: { type: "track-map", userId, trackId, streamId, kind }
+    SFU-->>C: { type: "track-unmap", ... } when the publisher stops a track
+```
+
+### Rust ↔ TypeScript types
+
+The Rust structs are the single source of truth for every payload the front exchanges with the backend — protobuf messages decoded by `core-wasm` and WebSocket messages of the signaling server. Their TypeScript types are generated, never written by hand:
+
+```mermaid
+flowchart LR
+    RS["Rust structs<br/>proto.rs · gateway/models.rs<br/>(derive JsonSchema, feature schema)"]
+    EX["schema-export<br/>(cargo run)"]
+    JS["JSON Schema<br/>target/schemas/*.schema.json"]
+    GEN["schema-to-ts<br/>(TS CLI)"]
+    TS["apps/desktop/src/types/generated/*.type.ts"]
+    RS --> EX --> JS --> GEN --> TS
+```
+
+```sh
+cd apps/desktop
+pnpm gen:types         # regenerate after changing a front-facing Rust type
+pnpm gen:types:check   # what CI runs: fails if the generated files are stale
 ```
 
 ## Quick Start

@@ -1,7 +1,9 @@
-// @ts-ignore
 import { useCallback, useRef } from 'react';
 import { ServerSignal } from '../types/serverSignal.type';
 import UseSfuConnectionProps from '../models/voice/useSfuConnectionProps.model';
+import IceCandidateStats from '../models/voice/iceCandidateStats.model';
+import OrphanStream from '../models/voice/orphanStream.model';
+import PendingTrackMap from '../models/voice/pendingTrackMap.model';
 import { emitSignalingEvent } from '../lib/signalingBus';
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -21,24 +23,18 @@ const ICE_SERVERS: RTCIceServer[] = [
 const logSelectedCandidatePair = async (pc: RTCPeerConnection, label: string) => {
     try {
         const stats = await pc.getStats();
-        let pair: any = null;
-        stats.forEach((report: any) => {
-            if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') {
-                pair = report;
-            }
+        const pairs: RTCIceCandidatePairStats[] = [];
+        stats.forEach((report: RTCStats) => {
+            if (report.type === 'candidate-pair') pairs.push(report as RTCIceCandidatePairStats);
         });
-        if (!pair) {
-            // Fallback for browsers that don't set `state` reliably.
-            stats.forEach((report: any) => {
-                if (report.type === 'candidate-pair' && report.nominated) pair = report;
-            });
-        }
+        // Fallback to any nominated pair for browsers that don't set `state` reliably.
+        const pair = pairs.find(p => p.nominated && p.state === 'succeeded') ?? pairs.find(p => p.nominated);
         if (!pair) {
             console.log(`[VOICE] [candidate-pair] ${label} — none nominated yet`);
             return;
         }
-        const local: any = stats.get(pair.localCandidateId);
-        const remote: any = stats.get(pair.remoteCandidateId);
+        const local: IceCandidateStats | undefined = stats.get(pair.localCandidateId);
+        const remote: IceCandidateStats | undefined = stats.get(pair.remoteCandidateId);
         console.log(
             `[VOICE] [candidate-pair] ${label} local=${local?.candidateType ?? '?'}/${local?.protocol ?? '?'} `
             + `remote=${remote?.candidateType ?? '?'}/${remote?.protocol ?? '?'} `
@@ -101,9 +97,9 @@ export function useSfuConnection({
     const screenStreamRef = useRef<MediaStream | null>(null);
     const trackToUserMapRef = useRef<Map<string, string>>(new Map());
     /** Streams that arrived via `ontrack` before their `track-map` mapping. */
-    const orphanStreamsRef = useRef<Map<string, { stream: MediaStream; kind: string }>>(new Map());
+    const orphanStreamsRef = useRef<Map<string, OrphanStream>>(new Map());
     /** Track-maps received before their corresponding `ontrack` event. */
-    const pendingTrackMapsRef = useRef<Map<string, { userId: string; kind: string }>>(new Map());
+    const pendingTrackMapsRef = useRef<Map<string, PendingTrackMap>>(new Map());
     /**
      * TURN servers pushed by the signaling server right after auth (see
      * `case 'ice-servers'` below). `null` until the first push arrives —
@@ -240,7 +236,9 @@ export function useSfuConnection({
         });
 
         pc.onicecandidate = (e) => {
-            if (e.candidate) sendSignal({ type: 'ice', candidate: e.candidate.toJSON() } as any);
+            if (!e.candidate) return;
+            const { candidate, sdpMid, sdpMLineIndex, usernameFragment } = e.candidate;
+            sendSignal({ type: 'ice', candidate: { candidate, sdpMid, sdpMLineIndex, usernameFragment } });
         };
 
         pc.ontrack = (e) => {
@@ -289,7 +287,7 @@ export function useSfuConnection({
                 await pc.setLocalDescription(_offer);
                 if (_offer.sdp) {
                     console.log('[VOICE] sending offer (sdp size=' + _offer.sdp.length + ')');
-                    sendSignal({ type: 'offer', sdp: _offer.sdp } as any);
+                    sendSignal({ type: 'offer', sdp: _offer.sdp });
                 } else {
                     console.warn('[VOICE] createOffer returned empty sdp!');
                 }
@@ -310,12 +308,9 @@ export function useSfuConnection({
                 case 'joined':
                     console.log('[VOICE] JOINED channel=' + msg.channelId + ' peers=' + (msg.peers?.length ?? 0));
                     if (msg.channelId !== 'global') {
-                        const peers = msg.peers.map((p: any) => ({
-                            ...p, isMuted: !!p.isMuted, isDeafened: !!p.isDeafened,
-                        }));
                         setParticipants([
                             { userId: userIdRef.current, username: usernameRef.current, isMuted: false, isDeafened: false },
-                            ...peers,
+                            ...msg.peers,
                         ]);
                         setChannelStartedAt(msg.startedAt);
                         connectSFU();
@@ -447,7 +442,7 @@ export function useSfuConnection({
                     await _pc.setLocalDescription(_answer);
                     // Send raw SDP string (see comment in onnegotiationneeded).
                     if (_answer.sdp) {
-                        sendSignal({ type: 'answer', sdp: _answer.sdp } as any);
+                        sendSignal({ type: 'answer', sdp: _answer.sdp });
                     }
                     break;
                 }

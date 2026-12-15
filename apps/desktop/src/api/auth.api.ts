@@ -10,6 +10,7 @@ import {
     decodeUserProfile,
     decodeUserSummaryList,
 } from '../lib/wasm-codec';
+import { AuthSession } from '../models/auth/authSession.model';
 import {
     AuthResponse,
     UpdateProfilePayload,
@@ -27,6 +28,12 @@ async function signMessage(publicKey: string, message: string): Promise<string> 
     return invoke<string>('sign_message', { publicKey, message });
 }
 
+/** `user` is an optional protobuf message field; a response without it is unusable. */
+function toSession(res: AuthResponse): AuthSession {
+    if (!res.user) throw new Error('Auth response is missing the user profile');
+    return { token: res.token, user: res.user };
+}
+
 /**
  * POST /api/auth/register — password-free, nonce-challenged registration.
  * The server authenticates via Ed25519 signature only.
@@ -38,14 +45,14 @@ export const registerAccount = async (
     username: string,
     displayName: string,
     publicKey: string,
-): Promise<AuthResponse> => {
+): Promise<AuthSession> => {
     await ensureWasm();
     const nonce = await fetchNonce();
     const challenge = `register:${username.trim().toLowerCase()}:${nonce}`;
     const signature = await signMessage(publicKey, challenge);
     const bytes = encodeRegisterBody({ username, displayName, publicKey, nonce, signature });
     const res = await apiFetchProto('/api/auth/register', { method: 'POST', body: bytes });
-    return decodeAuthResponse(res) as AuthResponse;
+    return toSession(decodeAuthResponse(res));
 };
 
 /**
@@ -55,21 +62,21 @@ export const registerAccount = async (
  */
 export const loginAccount = async (
     publicKey: string,
-): Promise<AuthResponse> => {
+): Promise<AuthSession> => {
     await ensureWasm();
     const nonce = await fetchNonce();
     const challenge = `login:${publicKey}:${nonce}`;
     const signature = await signMessage(publicKey, challenge);
     const bytes = encodeLoginBody({ publicKey, nonce, signature });
     const res = await apiFetchProto('/api/auth/login', { method: 'POST', body: bytes });
-    return decodeAuthResponse(res) as AuthResponse;
+    return toSession(decodeAuthResponse(res));
 };
 
 /** GET /api/auth/me — returns the authenticated user's profile. */
 export const getMe = async (): Promise<UserProfile> => {
     await ensureWasm();
     const res = await apiFetchProto('/api/auth/me');
-    return decodeUserProfile(res) as UserProfile;
+    return decodeUserProfile(res);
 };
 
 /**
@@ -80,7 +87,7 @@ export const updateMe = async (payload: UpdateProfilePayload): Promise<UserProfi
     await ensureWasm();
     const bytes = encodeUpdateProfile(payload);
     const res = await apiFetchProto('/api/auth/me', { method: 'PATCH', body: bytes });
-    return decodeUserProfile(res) as UserProfile;
+    return decodeUserProfile(res);
 };
 
 /**
@@ -90,7 +97,7 @@ export const updateMe = async (payload: UpdateProfilePayload): Promise<UserProfi
 export const searchUsers = async (query: string): Promise<UserSummary[]> => {
     await ensureWasm();
     const res = await apiFetchProto(`/api/auth/users/search?q=${encodeURIComponent(query)}`);
-    return decodeUserSummaryList(res) as UserSummary[];
+    return decodeUserSummaryList(res);
 };
 
 /**

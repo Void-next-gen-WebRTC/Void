@@ -31,6 +31,13 @@ ed25519-dalek = { version = "2", features = ["rand_core"] }
 base64 = "0.22"
 async-trait = "0.1"
 void-sfu = { path = "../void-sfu" }
+schemars = { version = "1", optional = true }
+
+[features]
+# Derives `schemars::JsonSchema` on the WebSocket protocol types so
+# `schema-export` can emit the JSON Schema consumed by the front's TS type
+# generator.
+schema = ["dep:schemars"]
 
 [lib]
 name = "signaling_server"

@@ -15,7 +15,7 @@ import { FriendRequestResult, PendingRequest } from '../models/social/friend.mod
 export const listFriends = async (): Promise<UserSummary[]> => {
     await ensureWasm();
     const res = await apiFetchProto('/api/friends');
-    return decodeUserSummaryList(res) as UserSummary[];
+    return decodeUserSummaryList(res);
 };
 
 /**
@@ -26,14 +26,14 @@ export const sendFriendRequest = async (toUserId: string): Promise<FriendRequest
     await ensureWasm();
     const bytes = encodeFriendRequestBody({ toUserId });
     const res = await apiFetchProto('/api/friends/request', { method: 'POST', body: bytes });
-    return decodeFriendRequestResult(res) as FriendRequestResult;
+    return decodeFriendRequestResult(res);
 };
 
 /** GET /api/friends/pending — incoming pending requests. */
 export const listPending = async (): Promise<PendingRequest[]> => {
     await ensureWasm();
     const res = await apiFetchProto('/api/friends/pending');
-    return decodePendingRequestList(res) as PendingRequest[];
+    return decodePendingRequestList(res);
 };
 
 /**
@@ -43,7 +43,7 @@ export const listPending = async (): Promise<PendingRequest[]> => {
 export const acceptRequest = async (requestId: string): Promise<{ status: string }> => {
     await ensureWasm();
     const res = await apiFetchProto(`/api/friends/${requestId}/accept`, { method: 'POST' });
-    return decodeStatusResponse(res) as { status: string };
+    return decodeStatusResponse(res);
 };
 
 /**
@@ -53,7 +53,7 @@ export const acceptRequest = async (requestId: string): Promise<{ status: string
 export const rejectRequest = async (requestId: string): Promise<{ status: string }> => {
     await ensureWasm();
     const res = await apiFetchProto(`/api/friends/${requestId}/reject`, { method: 'POST' });
-    return decodeStatusResponse(res) as { status: string };
+    return decodeStatusResponse(res);
 };
 
 /**
@@ -63,7 +63,7 @@ export const rejectRequest = async (requestId: string): Promise<{ status: string
 export const removeFriend = async (friendshipId: string): Promise<{ removed: boolean }> => {
     await ensureWasm();
     const res = await apiFetchProto(`/api/friends/${friendshipId}`, { method: 'DELETE' });
-    return decodeRemovedResponse(res) as { removed: boolean };
+    return decodeRemovedResponse(res);
 };
 
 /**
@@ -73,6 +73,6 @@ export const removeFriend = async (friendshipId: string): Promise<{ removed: boo
 export const removeFriendByUser = async (userId: string): Promise<{ removed: boolean }> => {
     await ensureWasm();
     const res = await apiFetchProto(`/api/friends/by-user/${userId}`, { method: 'DELETE' });
-    return decodeRemovedResponse(res) as { removed: boolean };
+    return decodeRemovedResponse(res);
 };
 

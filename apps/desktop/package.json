@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "wasm:build": "cd ../../packages/core-wasm && wasm-pack build --target web --out-dir ../../apps/desktop/src/pkg",
+    "gen:types": "pnpm --filter schema-to-ts build && cargo run -q -p schema-export -- ../../target/schemas && node ../../packages/schema-to-ts/dist/bin.js ../../target/schemas --out src/types/generated --suffix .type.ts --require-docs",
+    "gen:types:check": "pnpm --filter schema-to-ts build && cargo run -q -p schema-export -- ../../target/schemas && node ../../packages/schema-to-ts/dist/bin.js ../../target/schemas --out src/types/generated --suffix .type.ts --require-docs --check",
     "build": "tsc && vite build",
     "build:worklet": "vite build --config vite.worklet.config.ts",
     "preview": "vite preview",

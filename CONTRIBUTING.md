@@ -47,6 +47,8 @@ Before contributing, please familiarize yourself with our monorepo architecture 
 * **packages/core-wasm** — Rust → WASM DSP (SmartGate, RNNoise), codec, video, and network scoring
 * **packages/void-sfu** — Domain-agnostic SFU engine (webrtc-rs): RTCPeerConnections, ICE/SDP negotiation, RTP/SCTP forwarding
 * **packages/signaling-server** — Rust REST surface (auth, friends, presence) + WebSocket signaling; embeds `void-sfu` as its media plane
+* **packages/schema-export** — Exports the JSON Schema of every Rust type the front exchanges with the backend (WS messages, protobuf payloads)
+* **packages/schema-to-ts** — TypeScript library + CLI turning that JSON Schema into the front's generated types
 
 ---
 
@@ -72,7 +74,8 @@ Use descriptive branch names with one of the following prefixes:
 
 * **Styling & Icons:** Use TailwindCSS v4 for styling and lucide-react for icons.
 * **File Length:** Maximum 350 lines per file — extract complex state or business logic into dedicated hooks or contexts.
-* **Types:** No loose types or inline interfaces — place shared schemas in `.models.ts` or `.types.ts` files.
+* **Types:** No loose types or inline interfaces — place shared schemas in `.model.ts` (`models/`) or `.type.ts` (`types/`) files.
+* **Wire types are generated:** types of WebSocket messages and protobuf payloads live in `apps/desktop/src/types/generated/` and are produced from the Rust structs — never write or edit them by hand. When you change a front-facing Rust type (`packages/core-wasm/src/proto.rs`, `packages/signaling-server/src/gateway/models.rs`), document it with `///` (it becomes the JSDoc), run `pnpm gen:types` in `apps/desktop` and commit the regenerated files. CI fails if they are stale.
 * **Documentation:** Use JSDoc comments for public helper functions and custom context providers.
 * **Naming:** Prefer `camelCase` for UI variables and `kebab-case` for file/directory names.
 * **Comments:** Comment code only when architectural logic is non-obvious; avoid over-commenting.
@@ -121,7 +124,7 @@ Allowed prefixes:
 Before submitting a Pull Request, ensure that the full verification pipeline passes locally to prevent CI runner failures. The Rust checks are wrapped as `cargo` aliases (see [`.cargo/config.toml`](./.cargo/config.toml)) so you don't have to remember or retype the flags CI actually uses:
 
 ```bash
-# Rust: full workspace test suite (all 4 crates) — alias for `cargo test --workspace --verbose`
+# Rust: full workspace test suite (all 5 crates) — alias for `cargo test --workspace --verbose`
 cargo test-all
 
 # Rust: formatting check — alias for `cargo fmt --all -- --check`
@@ -135,6 +138,13 @@ pnpm --filter desktop exec tsc --noEmit
 
 # Run the frontend Vitest suite
 pnpm --filter desktop test:run
+
+# Check the generated TS types match the Rust structs (needs cargo)
+pnpm --filter desktop gen:types:check
+
+# Type-check and test the schema-to-ts generator
+pnpm --filter schema-to-ts typecheck
+pnpm --filter schema-to-ts test
 ```
 
 These aliases run the exact same commands as [`ci.yml`](./.github/workflows/ci.yml), against the exact toolchain version pinned in `rust-toolchain.toml` — if they pass locally, CI should too.

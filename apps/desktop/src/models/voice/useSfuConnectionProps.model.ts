@@ -1,9 +1,10 @@
 import { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import VoicePeer from './voicePeer.model';
 import ChatMessage from '../chat/chatMessage.model';
+import { ClientSignalMessage } from '../../types/clientSignal.type';
 
 export default interface UseSfuConnectionProps {
-  sendSignal: (payload: any) => Promise<void>;
+  sendSignal: (payload: ClientSignalMessage) => Promise<void>;
   localStreamRef: MutableRefObject<MediaStream | null>;
   userIdRef: MutableRefObject<string>;
   usernameRef: MutableRefObject<string>;

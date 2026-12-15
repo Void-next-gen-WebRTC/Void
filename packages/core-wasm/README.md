@@ -199,12 +199,12 @@ All types use `prost::Message` derive macros. Tag numbers define the wire format
 | Message | Tag 1 | Tag 2 | Tag 3 | Tag 4 | Tag 5 | Tag 6 |
 |---|---|---|---|---|---|---|
 | **UserProfile** | `id` string | `username` string | `display_name` string | `avatar` string? | `public_key` string? | `created_at_ms` int64 |
-| **UserSummary** | `id` string | `username` string | `display_name` string | `avatar` string? | — | — |
+| **UserSummary** | `id` string | `username` string | `display_name` string | `avatar` string? | `public_key` string? | — |
 | **AuthResponse** | `token` string | `user` UserProfile? | — | — | — | — |
 | **PendingRequest** | `id` string | `from` UserSummary? | `created_at_ms` int64 | — | — | — |
-| **RegisterBody** | `username` string | `password` string | `display_name` string | `public_key` string? | — | — |
-| **LoginBody** | `username` string | `password` string | — | — | — | — |
-| **UpdateProfileBody** | `display_name` string? | `avatar` string? | — | — | — | — |
+| **RegisterBody** | `username` string | *(reserved)* | `display_name` string | `public_key` string | `nonce` string | `signature` string |
+| **LoginBody** | *(reserved)* | *(reserved)* | `public_key` string | `nonce` string | `signature` string | — |
+| **UpdateProfileBody** | `display_name` string? | `avatar` string? | `public_key` string? | — | — | — |
 | **FriendRequestBody** | `to_user_id` string | — | — | — | — | — |
 | **StatusResponse** | `status` string | — | — | — | — | — |
 | **FriendRequestResult** | `id` string | `status` string | — | — | — | — |
@@ -213,6 +213,16 @@ All types use `prost::Message` derive macros. Tag numbers define the wire format
 | **PendingRequestList** | `items` PendingRequest[] | — | — | — | — | — |
 
 > **Critical:** tag numbers MUST stay in sync between `core-wasm/src/proto.rs` and `signaling-server/src/models.rs`.
+
+### TypeScript types (generated)
+
+`decode_*` / `encode_*` return or take a `JsValue`, which wasm-bindgen types as `any`. The front never sees that `any`: with the optional `schema` feature, every message derives `schemars::JsonSchema`, `packages/schema-export` writes its JSON Schema, and `packages/schema-to-ts` generates `apps/desktop/src/types/generated/proto.type.ts`. `apps/desktop/src/lib/wasm-codec.ts` then pins each function to its generated type (`ProtoDecoder<UserProfile>`, `ProtoEncoder<LoginBody>`, …).
+
+- The `///` doc comments of `proto.rs` become the JSDoc of the generated interfaces, and `pnpm gen:types --require-docs` refuses an undocumented message.
+- `Option<T>` fields are generated as `field?: T | null`: `serde_wasm_bindgen` emits `undefined` for `None`, so both cases are covered.
+- After changing a message: `cd apps/desktop && pnpm gen:types`, then commit the regenerated file.
+
+The `schema` feature is never enabled by `wasm-pack build`, so the WASM binary is unchanged.
 
 ---
 
@@ -318,11 +328,11 @@ import { ensureWasm, decodeUserProfile, encodeLoginBody } from './lib/wasm-codec
 
 await ensureWasm();
 
-// Encode a request body → Uint8Array
-const bytes = encodeLoginBody({ username: "raph", password: "1234" });
+// Encode a request body → Uint8Array (argument typed as the generated `LoginBody`)
+const bytes = encodeLoginBody({ publicKey, nonce, signature });
 
-// Decode a protobuf response → typed JS object
-const profile = decodeUserProfile(responseBytes) as UserProfile;
+// Decode a protobuf response → typed as the generated `UserProfile`, no cast needed
+const profile = decodeUserProfile(responseBytes);
 ```
 
 ### AudioWorklet Usage
@@ -353,6 +363,7 @@ suppressor.process(audioBuffer);
 | `serde` | 1.0 | Serialization framework |
 | `serde-wasm-bindgen` | 0.6 | `JsValue` ↔ Rust struct conversion |
 | `crc32fast` | 1.5 | Fast CRC32 checksums |
+| `schemars` | 1 (optional, feature `schema`) | JSON Schema of the protobuf types, for the generated TS types |
 
 ---
 
@@ -625,12 +636,12 @@ Tous les types utilisent les macros de dérivation `prost::Message`. Les numéro
 | Message | Tag 1 | Tag 2 | Tag 3 | Tag 4 | Tag 5 | Tag 6 |
 |---|---|---|---|---|---|---|
 | **UserProfile** | `id` string | `username` string | `display_name` string | `avatar` string? | `public_key` string? | `created_at_ms` int64 |
-| **UserSummary** | `id` string | `username` string | `display_name` string | `avatar` string? | — | — |
+| **UserSummary** | `id` string | `username` string | `display_name` string | `avatar` string? | `public_key` string? | — |
 | **AuthResponse** | `token` string | `user` UserProfile? | — | — | — | — |
 | **PendingRequest** | `id` string | `from` UserSummary? | `created_at_ms` int64 | — | — | — |
-| **RegisterBody** | `username` string | `password` string | `display_name` string | `public_key` string? | — | — |
-| **LoginBody** | `username` string | `password` string | — | — | — | — |
-| **UpdateProfileBody** | `display_name` string? | `avatar` string? | — | — | — | — |
+| **RegisterBody** | `username` string | *(reserved)* | `display_name` string | `public_key` string | `nonce` string | `signature` string |
+| **LoginBody** | *(reserved)* | *(reserved)* | `public_key` string | `nonce` string | `signature` string | — |
+| **UpdateProfileBody** | `display_name` string? | `avatar` string? | `public_key` string? | — | — | — |
 | **FriendRequestBody** | `to_user_id` string | — | — | — | — | — |
 | **StatusResponse** | `status` string | — | — | — | — | — |
 | **FriendRequestResult** | `id` string | `status` string | — | — | — | — |
@@ -639,6 +650,16 @@ Tous les types utilisent les macros de dérivation `prost::Message`. Les numéro
 | **PendingRequestList** | `items` PendingRequest[] | — | — | — | — | — |
 
 > **Critique :** les numéros de tag DOIVENT rester synchronisés entre `core-wasm/src/proto.rs` et `signaling-server/src/models.rs`.
+
+### Types TypeScript (générés)
+
+`decode_*` / `encode_*` renvoient ou prennent un `JsValue`, que wasm-bindgen type en `any`. Le front ne voit jamais ce `any` : avec la feature optionnelle `schema`, chaque message dérive `schemars::JsonSchema`, `packages/schema-export` écrit son JSON Schema et `packages/schema-to-ts` génère `apps/desktop/src/types/generated/proto.type.ts`. `apps/desktop/src/lib/wasm-codec.ts` fixe ensuite chaque fonction sur son type généré (`ProtoDecoder<UserProfile>`, `ProtoEncoder<LoginBody>`, …).
+
+- Les commentaires `///` de `proto.rs` deviennent la JSDoc des interfaces générées, et `pnpm gen:types` (`--require-docs`) refuse un message non documenté.
+- Les champs `Option<T>` sont générés en `field?: T | null` : `serde_wasm_bindgen` émet `undefined` pour `None`, les deux cas sont couverts.
+- Après avoir modifié un message : `cd apps/desktop && pnpm gen:types`, puis committer le fichier régénéré.
+
+`wasm-pack build` n'active jamais la feature `schema` : le binaire WASM ne change pas.
 
 ---
 
@@ -744,11 +765,11 @@ import { ensureWasm, decodeUserProfile, encodeLoginBody } from './lib/wasm-codec
 
 await ensureWasm();
 
-// Encoder un corps de requête → Uint8Array
-const bytes = encodeLoginBody({ username: "raph", password: "1234" });
+// Encoder un corps de requête → Uint8Array (argument typé par le `LoginBody` généré)
+const bytes = encodeLoginBody({ publicKey, nonce, signature });
 
-// Décoder une réponse protobuf → objet JS typé
-const profile = decodeUserProfile(octetsReponse) as UserProfile;
+// Décoder une réponse protobuf → typée par le `UserProfile` généré, sans cast
+const profile = decodeUserProfile(octetsReponse);
 ```
 
 ### Utilisation AudioWorklet
@@ -779,6 +800,7 @@ suppressor.process(audioBuffer);
 | `serde` | 1.0 | Framework de sérialisation |
 | `serde-wasm-bindgen` | 0.6 | Conversion `JsValue` ↔ struct Rust |
 | `crc32fast` | 1.5 | Checksums CRC32 rapides |
+| `schemars` | 1 (optionnel, feature `schema`) | JSON Schema des types protobuf, pour les types TS générés |
 
 ---
 

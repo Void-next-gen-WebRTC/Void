@@ -8,10 +8,11 @@ env:
   RUST_TOOLCHAIN: stable
 jobs:
   # ─────────────────────────────────────────────────────────────────────────
-  # Rust workspace: format check, clippy, full test suite (all 4 crates).
+  # Rust workspace: format check, clippy, full test suite (all 5 crates),
+  # then the Rust ↔ TypeScript contract check (generated TS types up to date).
   # ─────────────────────────────────────────────────────────────────────────
   rust:
-    name: Rust (fmt + clippy + test)
+    name: Rust (fmt + clippy + test + TS contract)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,11 +41,25 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: cargo test (whole workspace)
         run: cargo test --workspace --verbose
+      # Runs here rather than in `frontend` because the workspace (incl.
+      # schema-export) is already compiled by the steps above.
+      - name: Setup Node.js (TS contract check)
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - name: Install schema-to-ts dependencies
+        run: pnpm install --frozen-lockfile --filter schema-to-ts
+      - name: Generated TS types match the Rust structs
+        run: pnpm --filter desktop run gen:types:check
   # ─────────────────────────────────────────────────────────────────────────
-  # Frontend: TS type-check, Vitest suite.
+  # Frontend: TS type-check, Vitest suite, schema-to-ts generator.
   # ─────────────────────────────────────────────────────────────────────────
   frontend:
-    name: Frontend (tsc + Vitest)
+    name: Frontend (tsc + Vitest + schema-to-ts)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +115,10 @@ jobs:
       - name: Vitest (non-interactive)
         working-directory: apps/desktop
         run: pnpm run test:run
+      - name: schema-to-ts type-check
+        run: pnpm --filter schema-to-ts run typecheck
+      - name: schema-to-ts tests
+        run: pnpm --filter schema-to-ts run test
   # ─────────────────────────────────────────────────────────────────────────
   # WASM build (sanity-check that core-wasm still compiles for the browser).
   # ─────────────────────────────────────────────────────────────────────────

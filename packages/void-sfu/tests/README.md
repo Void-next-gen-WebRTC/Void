@@ -33,7 +33,7 @@ letting us group tests by module under sub-folders.
 
 ## Where genuinely-internal tests live
 
-A handful of types (`JitterBuffer`, …) are crate-private by design and
+A handful of items (`negotiation::unpublish::published_track_ids`, …) are crate-private by design and
 are tested inline with `#[cfg(test)] mod tests` next to their source.
 Rust's privacy rules do not allow integration tests to reach
 `pub(crate)` items, so those tests stay co-located with the implementation

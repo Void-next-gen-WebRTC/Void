@@ -40,7 +40,8 @@ src/
 ├── hooks/                # Custom hooks (state changes here)
 ├── lib/                  # Utilities (config, WASM codec, formatters)
 ├── models/               # TypeScript interfaces (*.model.ts)
-├── types/                # TypeScript types (*.types.ts)
+├── types/                # TypeScript types (*.type.ts)
+│   └── generated/        # Wire types generated from Rust — never edit (pnpm gen:types)
 ├── worker/               # AudioWorklet + analyzer worker sources
 ├── assets/               # Static assets (logos, images)
 └── pkg/                  # Compiled WASM output (core-wasm)
@@ -74,7 +75,8 @@ flowchart LR
 - **Components** must remain stateless and agnostic — no direct API calls
 - **Business logic** lives exclusively in `context/`
 - **State mutations** happen in `hooks/`
-- **Interfaces** in `models/` (`*.model.ts`), **types** in `types/` (`*.types.ts`)
+- **Interfaces** in `models/` (`*.model.ts`), **types** in `types/` (`*.type.ts`) — never inline in business logic
+- **Wire types** (WebSocket messages, protobuf payloads decoded by `core-wasm`) are generated in `types/generated/` from the Rust structs — never write or edit them by hand; after changing a front-facing Rust type, run `pnpm gen:types` and commit the result. Shared models re-export them (`serverAuth.model.ts`, `serverSignal.type.ts`, …)
 - **Max 350 lines** per file — extract logic if exceeded
 - **TailwindCSS v4** for styling, **lucide-react** for icons
 - **Comments** in English, JSDoc format
@@ -117,6 +119,8 @@ pnpm dev              # Start Vite dev server (port 1420)
 pnpm build            # TypeScript check + Vite production build
 pnpm build:worklet    # Compile AudioWorklet to public/worker/
 pnpm wasm:build       # Compile core-wasm → src/pkg/
+pnpm gen:types        # Regenerate src/types/generated/ from the Rust structs
+pnpm gen:types:check  # Fail if src/types/generated/ is stale (run by CI)
 pnpm tauri            # Run Tauri CLI
 ```
 
@@ -165,7 +169,8 @@ src/
 ├── hooks/                # Hooks custom (changements d'état ici)
 ├── lib/                  # Utilitaires (config, codec WASM, formateurs)
 ├── models/               # Interfaces TypeScript (*.model.ts)
-├── types/                # Types TypeScript (*.types.ts)
+├── types/                # Types TypeScript (*.type.ts)
+│   └── generated/        # Types du protocole générés depuis Rust — ne jamais éditer (pnpm gen:types)
 ├── worker/               # Sources AudioWorklet + worker d'analyse
 ├── assets/               # Ressources statiques (logos, images)
 └── pkg/                  # Sortie WASM compilée (core-wasm)
@@ -199,7 +204,8 @@ flowchart LR
 - Les **composants** doivent rester stateless et agnostiques — pas d'appels API directs
 - La **logique métier** vit exclusivement dans `context/`
 - Les **mutations d'état** se font dans `hooks/`
-- Les **interfaces** dans `models/` (`*.model.ts`), les **types** dans `types/` (`*.types.ts`)
+- Les **interfaces** dans `models/` (`*.model.ts`), les **types** dans `types/` (`*.type.ts`) — jamais en ligne dans la logique métier
+- Les **types du protocole** (messages WebSocket, payloads protobuf décodés par `core-wasm`) sont générés dans `types/generated/` depuis les structs Rust — ne jamais les écrire ni les modifier à la main ; après avoir changé un type Rust exposé au front, lancer `pnpm gen:types` et committer le résultat. Les modèles partagés les réexportent (`serverAuth.model.ts`, `serverSignal.type.ts`, …)
 - **350 lignes max** par fichier — extraire la logique si dépassé
 - **TailwindCSS v4** pour le style, **lucide-react** pour les icônes
 - **Commentaires** en anglais, format JSDoc
@@ -211,6 +217,8 @@ pnpm dev              # Lancer le serveur dev Vite (port 1420)
 pnpm build            # Vérification TypeScript + build production Vite
 pnpm build:worklet    # Compiler l'AudioWorklet dans public/worker/
 pnpm wasm:build       # Compiler core-wasm → src/pkg/
+pnpm gen:types        # Régénérer src/types/generated/ depuis les structs Rust
+pnpm gen:types:check  # Échoue si src/types/generated/ est périmé (lancé par la CI)
 pnpm tauri            # Lancer le CLI Tauri
 ```
 

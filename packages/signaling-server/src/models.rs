@@ -39,6 +39,7 @@ impl From<&UserRecord> for UserProfile {
 
 /// Minimal user info for friend lists and search results.
 #[derive(Clone, PartialEq, Serialize, prost::Message)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct UserSummary {
     #[prost(string, tag = "1")]
@@ -67,6 +68,7 @@ impl From<&UserRecord> for UserSummary {
 
 /// Friend request with embedded sender profile.
 #[derive(Clone, PartialEq, Serialize, prost::Message)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PendingRequest {
     #[prost(string, tag = "1")]

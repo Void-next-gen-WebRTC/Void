@@ -82,10 +82,10 @@ const FriendsBar = ({
                             <FriendAvatar
                                 key={f.id}
                                 id={f.id}
-                                avatar={f.avatar}
+                                avatar={f.avatar ?? null}
                                 displayName={f.displayName}
                                 username={f.username}
-                                publicKey={f.publicKey}
+                                publicKey={f.publicKey ?? null}
                             />
                         ))
                     )}

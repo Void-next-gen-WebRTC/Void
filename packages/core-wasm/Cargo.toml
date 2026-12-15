@@ -13,6 +13,9 @@ crate-type = ["cdylib", "rlib"]
 # Enables benchmark-only helpers (e.g. runtime seal exposure for criterion).
 # Should NEVER be enabled in production / wasm builds.
 bench = []
+# Derives `schemars::JsonSchema` on the protobuf types so `schema-export`
+# can emit the JSON Schema consumed by the front's TS type generator.
+schema = ["dep:schemars"]
 
 [dependencies]
 crc32fast = "1.5.0"
@@ -20,6 +23,7 @@ wasm-bindgen = "0.2"
 prost = "0.13"
 serde = { version = "1.0", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
+schemars = { version = "1", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
