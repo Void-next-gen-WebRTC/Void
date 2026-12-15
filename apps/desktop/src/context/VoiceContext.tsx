@@ -43,7 +43,7 @@ export const VoiceProvider = ({ children }: { children: ReactNode }) => {
     const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => {
         try {
             const _stored = localStorage.getItem('void_chat_messages');
-            return _stored ? JSON.parse(_stored) : [];
+            return _stored ? JSON.parse(_stored) as ChatMessage[] : [];
         } catch { return []; }
     });
     const [bandwidthStats, setBandwidthStats] = useState<Map<string, number>>(new Map());

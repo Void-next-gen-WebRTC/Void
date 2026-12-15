@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { check, Update } from '@tauri-apps/plugin-updater';
+import { errorMessage } from './error-message';
 
 export function useTauriUpdater(pollingIntervalMs: number = 20 * 60 * 1000) {
     const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -18,9 +19,9 @@ export function useTauriUpdater(pollingIntervalMs: number = 20 * 60 * 1000) {
                 setUpdateAvailable(false);
                 setUpdateObj(null);
             }
-        } catch (e: any) {
+        } catch (e) {
             // Prevent showing an error if it's just the "Dev URL" blocking the updater locally
-            if (e && typeof e.message === 'string' && e.message.includes('HTTP function')) {
+            if (errorMessage(e).includes('HTTP function')) {
                 // Ignore it gracefully during development
                 return;
             }

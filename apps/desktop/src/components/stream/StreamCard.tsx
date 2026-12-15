@@ -45,7 +45,7 @@ export const StreamCard = ({ stream, username, isBright, isSpeaking }: StreamCar
             }
             if (!stop) {
                 if (videoRef.current && 'requestVideoFrameCallback' in videoRef.current) {
-                    (videoRef.current as any).requestVideoFrameCallback(updateFps);
+                    videoRef.current.requestVideoFrameCallback(updateFps);
                 } else {
                     rafId = requestAnimationFrame(updateFps);
                 }
@@ -54,7 +54,7 @@ export const StreamCard = ({ stream, username, isBright, isSpeaking }: StreamCar
 
         if (videoRef.current) {
             if ('requestVideoFrameCallback' in videoRef.current) {
-                (videoRef.current as any).requestVideoFrameCallback(updateFps);
+                videoRef.current.requestVideoFrameCallback(updateFps);
             } else {
                 rafId = requestAnimationFrame(updateFps);
             }

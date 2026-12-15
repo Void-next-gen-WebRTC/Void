@@ -34,5 +34,9 @@ describe('mapIdentity', () => {
         const _raw = { timestamp: 400, publicKey: 'camel', public_key: 'snake', pseudo: 'Zoe' };
         expect(mapIdentity(_raw).publicKey).toBe('camel');
     });
+
+    it('rejects a payload without public key', () => {
+        expect(() => mapIdentity({ timestamp: 500, pseudo: 'Nobody' })).toThrow('Identity payload has no public key');
+    });
 });
 

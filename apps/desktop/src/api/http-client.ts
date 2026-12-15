@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { config } from '../lib/config';
+import type { ApiErrorBody } from '../types/apiError.type';
+import type { NativeHttpFetchArgs, NativeHttpResponse } from '../types/nativeHttp.type';
 
 const TOKEN_KEY = 'void_jwt';
 
@@ -37,9 +39,10 @@ async function nativeFetch(
         _bodyBytes = Array.from(new TextEncoder().encode(body));
     }
 
-    const res = await invoke<{ status: number; body: number[] }>('http_fetch', {
+    const args: NativeHttpFetchArgs = {
         request: { method, url, headers, body: _bodyBytes },
-    });
+    };
+    const res = await invoke<NativeHttpResponse>('http_fetch', args);
 
     return { status: res.status, body: new Uint8Array(res.body) };
 }
@@ -67,12 +70,12 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     if (res.status < 200 || res.status >= 300) {
         const _text = new TextDecoder().decode(res.body);
         let _msg: string;
-        try { _msg = JSON.parse(_text).error ?? `HTTP ${res.status}`; }
+        try { _msg = (JSON.parse(_text) as ApiErrorBody).error ?? `HTTP ${res.status}`; }
         catch { _msg = `HTTP ${res.status}`; }
         throw new Error(_msg);
     }
 
-    return JSON.parse(new TextDecoder().decode(res.body));
+    return JSON.parse(new TextDecoder().decode(res.body)) as T;
 }
 
 /**
@@ -103,7 +106,7 @@ export async function apiFetchProto(
     if (res.status < 200 || res.status >= 300) {
         const _text = new TextDecoder().decode(res.body);
         let _msg: string;
-        try { _msg = JSON.parse(_text).error ?? `HTTP ${res.status}`; }
+        try { _msg = (JSON.parse(_text) as ApiErrorBody).error ?? `HTTP ${res.status}`; }
         catch { _msg = `HTTP ${res.status}`; }
         throw new Error(_msg);
     }

@@ -43,11 +43,11 @@ export const VoiceAudioRenderer = ({ stream, muted, peerId }: VoiceAudioRenderer
 
         const selectedSpeaker = localStorage.getItem('selectedSpeaker');
         if (selectedSpeaker && 'setSinkId' in audio) {
-            (audio as any).setSinkId(selectedSpeaker).catch((err: any) => {
+            audio.setSinkId(selectedSpeaker).catch((err: unknown) => {
                 console.warn("Impossible de changer le périphérique de sortie audio:", err);
                 // Stale sink ids silently break playback on some systems.
                 localStorage.removeItem('selectedSpeaker');
-                (audio as any).setSinkId?.('default').catch(() => {});
+                audio.setSinkId('default').catch(() => {});
             });
         }
 

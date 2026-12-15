@@ -11,28 +11,28 @@ beforeEach(() => {
 
 // Minimal AudioContext stub
 if (typeof globalThis.AudioContext === 'undefined') {
-    globalThis.AudioContext = vi.fn().mockImplementation(() => ({
+    vi.stubGlobal('AudioContext', vi.fn().mockImplementation(() => ({
         createGain: vi.fn(() => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() })),
         createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
         close: vi.fn(),
         state: 'running',
-    })) as any;
+    })));
 }
 
 // Minimal MediaStream stub
 if (typeof globalThis.MediaStream === 'undefined') {
-    globalThis.MediaStream = vi.fn().mockImplementation(() => ({
+    vi.stubGlobal('MediaStream', vi.fn().mockImplementation(() => ({
         getAudioTracks: vi.fn(() => []),
         getVideoTracks: vi.fn(() => []),
         getTracks: vi.fn(() => []),
         addTrack: vi.fn(),
         removeTrack: vi.fn(),
-    })) as any;
+    })));
 }
 
 // Minimal RTCPeerConnection stub
 if (typeof globalThis.RTCPeerConnection === 'undefined') {
-    globalThis.RTCPeerConnection = vi.fn().mockImplementation(() => ({
+    vi.stubGlobal('RTCPeerConnection', vi.fn().mockImplementation(() => ({
         createOffer: vi.fn(),
         createAnswer: vi.fn(),
         setLocalDescription: vi.fn(),
@@ -41,14 +41,13 @@ if (typeof globalThis.RTCPeerConnection === 'undefined') {
         close: vi.fn(),
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
-    })) as any;
+    })));
 }
 
 /* ── Mock import.meta.env ── */
 if (!import.meta.env.VITE_SIGNALING_URL) {
-    (import.meta.env as any).VITE_SIGNALING_URL = 'ws://localhost:8080/ws';
+    vi.stubEnv('VITE_SIGNALING_URL', 'ws://localhost:8080/ws');
 }
 if (!import.meta.env.VITE_API_URL) {
-    (import.meta.env as any).VITE_API_URL = 'http://localhost:8080';
+    vi.stubEnv('VITE_API_URL', 'http://localhost:8080');
 }
-

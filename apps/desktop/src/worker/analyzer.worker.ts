@@ -43,7 +43,7 @@ self.onmessage = (e: MessageEvent<AnalyzerWorkerIncomingMessage>) => {
                 raw,
             },
         });
-    } catch (error: any) {
+    } catch (error) {
         const message = `Rust analysis failed: ${String(error)}`;
         console.error(message);
         self.postMessage({ type: 'ERROR', error: message });

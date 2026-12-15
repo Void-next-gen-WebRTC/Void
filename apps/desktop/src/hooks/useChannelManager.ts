@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import UseChannelManagerProps from '../models/voice/useChannelManagerProps.model';
+import type { NoiseGateInitCommand, NoiseGateVolumeEvent } from '../types/noiseGateMessage.type';
 // Vite emits the wasm-pack binary as a hashed asset and gives us the
 // resolved URL. Hardcoding `/pkg/core_wasm_bg.wasm` 404'd in production
 // (Vite only copies `public/` to `dist/`, never `src/pkg/`), and the SPA
@@ -85,7 +86,7 @@ export function useChannelManager({
             try { rtSeal = await invoke<number>('get_dsp_token'); } catch { /* web context */ }
 
             if (_gateNode) {
-                _gateNode.port.onmessage = (event) => {
+                _gateNode.port.onmessage = (event: MessageEvent<NoiseGateVolumeEvent>) => {
                     if (event.data.type === 'volume') rawMicVolumeRef.current = event.data.volume;
                 };
 
@@ -96,7 +97,7 @@ export function useChannelManager({
                 _gateNode.port.postMessage({
                     type: 'INIT_WASM', wasmBuffer, rtSeal,
                     threshold: linearThreshold, attack: 0.01, release: 0.1, autoMode: vadAuto,
-                });
+                } satisfies NoiseGateInitCommand);
             }
 
             if (useNoiseGate && _gateNode) {

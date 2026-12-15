@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Lock, UserPlus } from 'lucide-react';
 import LoginViewProps from '../../models/auth/loginViewProps.model';
+import { errorMessage } from '../../lib/error-message';
 import logoAuth from '../../assets/logo_auth.png';
 
 /**
@@ -22,8 +23,8 @@ export const LoginView = ({ onLogin, onRecover }: LoginViewProps) => {
         try {
             setError(null);
             await onLogin(pseudo.trim(), password);
-        } catch (err: any) {
-            const _msg = err?.message ?? err?.toString() ?? '';
+        } catch (err) {
+            const _msg = errorMessage(err);
             if (_msg.includes('already taken') || _msg.includes('Conflict')) {
                 setError('Ce pseudo est déjà pris. Utilisez « Connexion » pour vous connecter.');
             } else {
@@ -38,8 +39,8 @@ export const LoginView = ({ onLogin, onRecover }: LoginViewProps) => {
         try {
             setError(null);
             await onRecover(pseudo.trim(), password);
-        } catch (err: any) {
-            const _msg = err?.message ?? err?.toString() ?? '';
+        } catch (err) {
+            const _msg = errorMessage(err);
             if (_msg.includes('Unauthorized') || _msg.includes('Unknown public key')) {
                 setError('Aucun compte trouvé pour cette identité. Vérifiez pseudo / mot de passe ou créez un compte.');
             } else {

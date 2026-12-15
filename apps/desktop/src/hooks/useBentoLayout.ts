@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useState } from "react";
 import { useBentoLayoutContext } from "../context/BentoLayoutContext";
 import { listen, emit } from "@tauri-apps/api/event";
+import { LayoutBatchUpdate } from "../models/layout/layout.model";
 
 /** Default layout positions as fractions (0.0–1.0). */
 const DEFAULTS: Record<string, { x: number; y: number; w: number; h: number }> = {
@@ -51,9 +52,10 @@ export function useBentoLayout(windowId: string) {
     let disposed = false;
 
     const setupListener = async () => {
-      const _unlisten = await listen("bento:layout:update", (event: any) => {
+      // The Rust side emits either the batch object or its JSON string.
+      const _unlisten = await listen<LayoutBatchUpdate | string>("bento:layout:update", (event) => {
         const data = typeof event.payload === "string"
-            ? JSON.parse(event.payload)
+            ? JSON.parse(event.payload) as LayoutBatchUpdate
             : event.payload;
         updateBatch(data);
       });
