@@ -1,10 +1,17 @@
+/// <reference types="vitest/jsdom" />
 import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
 
 
-/* ── Stub browser APIs missing in jsdom ── */
+/* ── Web Storage ── */
 
-// localStorage is already available in jsdom, but reset between tests
+// Node >= 25 defines its own `localStorage`/`sessionStorage` globals (undefined, or
+// throwing, without --localstorage-file) and Vitest does not replace globals Node
+// already has, so jsdom's storages must be installed explicitly.
+vi.stubGlobal('localStorage', jsdom.window.localStorage);
+vi.stubGlobal('sessionStorage', jsdom.window.sessionStorage);
+
+// Reset between tests
 beforeEach(() => {
     localStorage.clear();
 });
