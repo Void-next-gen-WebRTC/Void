@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import UseVoiceSettingsProps from '../models/voice/useVoiceSettingsProps.model';
+import type { NoiseGateThresholdCommand } from '../types/noiseGateMessage.type';
 
 /**
  * Manages all voice-related user settings persisted to localStorage.
@@ -77,7 +78,7 @@ export function useVoiceSettings({ noiseGateNodeRef, username }: UseVoiceSetting
                 type: 'UPDATE_THRESHOLD',
                 threshold: linearThreshold,
                 autoMode: vadAuto,
-            });
+            } satisfies NoiseGateThresholdCommand);
         }
     }, [vadThreshold, vadAuto, noiseGateNodeRef]);
 

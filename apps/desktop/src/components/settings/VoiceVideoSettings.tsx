@@ -12,7 +12,7 @@ export const VoiceVideoSettings = () => {
         vadThreshold, setVadThreshold,
         rawMicVolumeRef,
         webrtcNoiseSuppressionEnabled, setWebrtcNoiseSuppressionEnabled
-    } = useVoiceStore() as any;
+    } = useVoiceStore();
 
     const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
     const [speakers, setSpeakers] = useState<MediaDeviceInfo[]>([]);

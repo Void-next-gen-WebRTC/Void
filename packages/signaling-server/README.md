@@ -42,7 +42,7 @@ graph TB
     end
 
     subgraph "void-sfu (workspace crate)"
-        SFU_LIB["Sfu (lib)<br/>PeerConnection · ICE · forwarders<br/>JitterBuffer · interceptors"]
+        SFU_LIB["Sfu (lib)<br/>PeerConnection · ICE · forwarders<br/>RTP relay · interceptors"]
     end
 
     subgraph "Persistence"
@@ -84,7 +84,8 @@ graph TB
 |---|---|
 | **REST API** | Account, profile, friends, presence; protobuf or JSON depending on `Accept` header. |
 | **WebSocket signaling** | Single multiplexed socket per client: SFU control, chat, friends notifications, presence updates. |
-| **Server-side SFU** | Delegated to `void-sfu` (PeerConnection lifecycle, ICE, forwarders, JitterBuffer 30 ms). |
+| **Server-side SFU** | Delegated to `void-sfu` (PeerConnection lifecycle, ICE, RTP relayed without buffering, track publication/removal). |
+| **Typed front contract** | The WS protocol types (`gateway::models`) and the protobuf models derive `schemars::JsonSchema` behind the optional `schema` feature. `packages/schema-export` turns them into the JSON Schema from which the desktop generates its TypeScript types (`pnpm gen:types`). The feature is never enabled by `cargo build -p signaling-server`, so production builds are unaffected. |
 | **Auth** | Argon2id password hashing + JWT HS256 (7-day expiry), Bearer middleware, replay-protected critical mutations. |
 | **Friends graph** | WS-RPC (`friends.*` methods) + server-pushed `FriendRequestReceived` / `FriendRequestAccepted` / `FriendRemoved` events. UI converges in real time, no polling. Legacy REST routes are kept for backwards compat only. |
 | **Fraud / rate-limiting** | Per-IP and per-token windowed counters, persisted ban store. |
@@ -113,16 +114,19 @@ classDiagram
     class ServerMessage {
         <<enum>>
         Joined(channelId, peers[], startedAt)
-        PeerJoined(userId, username)
-        PeerLeft(userId)
+        PeerJoined(channelId, peer)
+        PeerLeft(channelId, userId)
         Offer(sdp) / Answer(sdp) / Ice(candidate)
         TrackMap(userId, trackId, streamId, kind)
-        MediaState(userId, isMuted, isDeafened)
+        TrackUnmap(userId, trackId, streamId, kind)
+        PeerState(channelId, userId, isMuted, isDeafened)
         Chat(channelId, from, username, message, timestamp)
         Stats(userId, bandwidthBps)
         Error(message)
     }
 ```
+
+The diagram shows the voice/SFU subset. The complete, always-current list (friend events, presence, RPC, DMs…) with its documentation is the generated `apps/desktop/src/types/generated/serverMessage.type.ts` / `clientMessage.type.ts`, produced from `gateway/models.rs` — the `///` doc comments there become the JSDoc of the TypeScript types.
 
 ### SFU flow (delegated to `void-sfu`)
 
@@ -147,8 +151,12 @@ sequenceDiagram
 
     A->>WS: ClientMessage::Ice { candidate }
     WS->>LIB: handle_ice(peer_id, candidate)
-    Note over LIB,PC: on_track → ForwarderState + JitterBuffer (30 ms)
+    Note over LIB,PC: on_track → ForwarderState (RTP relayed as-is)
     LIB-->>ADP: Outbound::TrackMap → ADP-->>A: ServerMessage::TrackMap
+
+    A->>WS: ClientMessage::Offer { sdp } (screen share stopped)
+    WS->>LIB: handle_offer(peer_id, sdp)
+    LIB-->>ADP: Outbound::TrackUnmap → other members: ServerMessage::TrackUnmap
 ```
 
 ---
@@ -522,7 +530,7 @@ no syscalls, no I/O.
 |---|---|---|---|
 | Nanosecond | `ns` | 10⁻⁹ s = 0.000 000 001 s | A few CPU cycles. ~1 ns per cycle on a 1 GHz core, ~0.3 ns on a 3 GHz core. |
 | Microsecond | `µs` | 10⁻⁶ s = 1 000 ns | Roughly the cost of a syscall round-trip on Linux. |
-| Millisecond | `ms` | 10⁻³ s = 1 000 µs = 1 000 000 ns | Human-visible: 16 ms is one 60 fps frame; 30 ms is the SFU jitter window. |
+| Millisecond | `ms` | 10⁻³ s = 1 000 µs = 1 000 000 ns | Human-visible: 16 ms is one 60 fps frame; 20 ms is one Opus frame. |
 
 > **Quick ladder.** 1 s → 1 000 ms → 1 000 000 µs → 1 000 000 000 ns.
 > A bench at 100 ns can run **10 million times per second on a single core**.
@@ -610,7 +618,8 @@ Avoir extrait la SFU dans son propre crate (`packages/void-sfu`) permet de :
 |---|---|
 | **API REST** | Comptes, profil, amis, présence ; protobuf ou JSON selon le header `Accept`. |
 | **Signalisation WebSocket** | Une seule socket multiplexée par client : contrôle SFU, chat, notifications amis, présence. |
-| **SFU côté serveur** | Délégué à `void-sfu` (cycle PeerConnection, ICE, forwarders, JitterBuffer 30 ms). |
+| **SFU côté serveur** | Délégué à `void-sfu` (cycle PeerConnection, ICE, RTP relayé sans buffering, publication/retrait de tracks). |
+| **Contrat typé avec le front** | Les types du protocole WS (`gateway::models`) et les modèles protobuf dérivent `schemars::JsonSchema` derrière la feature optionnelle `schema`. `packages/schema-export` en produit le JSON Schema à partir duquel le desktop génère ses types TypeScript (`pnpm gen:types`). La feature n'est jamais activée par `cargo build -p signaling-server` : les builds de production ne changent pas. |
 | **Auth** | Hachage Argon2id + JWT HS256 (7 jours), middleware Bearer, mutations critiques protégées contre le rejeu. |
 | **Graphe d'amis** | WS-RPC (méthodes `friends.*`) + événements `FriendRequestReceived` / `FriendRequestAccepted` / `FriendRemoved` poussés par le serveur. L'UI converge en temps réel, sans polling. Les routes REST historiques ne servent plus qu'à la rétrocompatibilité. |
 | **Anti-fraude / rate-limit** | Compteurs glissants par IP et par token, ban store persistant. |

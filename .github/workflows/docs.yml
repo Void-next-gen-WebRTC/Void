@@ -2,7 +2,7 @@
 # See LICENSE file for full terms. Production use requires a commercial license.
 #
 # Builds rustdoc for the whole Cargo workspace (core-wasm, void-sfu,
-# signaling-server, desktop) and publishes it to GitHub Pages — the
+# signaling-server, schema-export, desktop) and publishes it to GitHub Pages — the
 # equivalent of `cargo doc --open`, hosted, rebuilt on every push to main.
 #
 # The `desktop` crate (apps/desktop/src-tauri) needs the same GTK/WebKit
@@ -83,6 +83,7 @@ jobs:
               <li><a href="signaling_server/index.html">signaling_server</a></li>
               <li><a href="void_sfu/index.html">void_sfu</a></li>
               <li><a href="core_wasm/index.html">core_wasm</a></li>
+              <li><a href="schema_export/index.html">schema_export</a> (JSON Schema export for the TS types)</li>
               <li><a href="desktop_lib/index.html">desktop_lib</a> (Tauri backend)</li>
             </ul>
           </body>

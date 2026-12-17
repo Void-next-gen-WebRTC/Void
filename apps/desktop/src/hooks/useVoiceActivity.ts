@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { rms_volume } from '../pkg/core_wasm';
+import type { WebkitAudioWindow } from '../types/webkitWindow.type';
 
 const VAD_THRESHOLD = 0.01; // Ajusté pour le FloatTimeDomainData (RMS entre 0.0 et 1.0)
 const POLL_INTERVAL_MS = 100;
@@ -19,7 +20,7 @@ export const useVoiceActivity = (
     useEffect(() => {
         try {
             if (!sharedAudioCtxRef.current || sharedAudioCtxRef.current.state === 'closed') {
-                const AudioContextClass = (window.AudioContext || (window as any).webkitAudioContext);
+                const AudioContextClass = window.AudioContext || (window as WebkitAudioWindow).webkitAudioContext;
                 if (AudioContextClass) {
                     sharedAudioCtxRef.current = new AudioContextClass();
                 }

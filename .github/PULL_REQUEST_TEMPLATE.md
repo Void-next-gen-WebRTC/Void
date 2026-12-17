@@ -20,6 +20,7 @@ Closes #<!-- Issue number, e.g. #123 -->
 - [ ] I've read [CONTRIBUTING.md](https://github.com/Void-next-gen-WebRTC/Void/blob/main/CONTRIBUTING.md) and signed the [CLA](https://github.com/Void-next-gen-WebRTC/Void/blob/main/CLA.md)
 - [ ] I've self-reviewed my changes
 - [ ] I've updated the docs if this changes user-facing behavior
+- [ ] If I changed a Rust type exchanged with the front, I ran `pnpm gen:types` (in `apps/desktop`) and committed the generated files
 - [ ] I've tested this (describe how below)
 
 <!-- How did you test this? Commands run, manual steps, environment -->

@@ -75,11 +75,11 @@ export const FriendsProvider = ({ children }: { children: ReactNode }) => {
     const acceptRequest = useCallback(async (requestId: string) => {
         await apiAccept(requestId);
         // Optimistic local update: remove from pending and add to friends list.
-        const _accepted = pending.find((p) => p.id === requestId);
+        const _newFriend = pending.find((p) => p.id === requestId)?.from;
         setPending((prev) => prev.filter((p) => p.id !== requestId));
-        if (_accepted?.from) {
+        if (_newFriend) {
             setFriends((prev) =>
-                prev.some((f) => f.id === _accepted.from.id) ? prev : [...prev, _accepted.from],
+                prev.some((f) => f.id === _newFriend.id) ? prev : [...prev, _newFriend],
             );
         }
     }, [pending]);

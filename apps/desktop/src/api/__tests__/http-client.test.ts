@@ -4,6 +4,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
 import { apiFetch, apiFetchProto, getToken, setToken, clearToken } from '../../api/http-client';
 import { invoke } from '@tauri-apps/api/core';
+import type { NativeHttpFetchArgs } from '../../types/nativeHttp.type';
 
 const mockInvoke = vi.mocked(invoke);
 
@@ -42,7 +43,7 @@ describe('apiFetch', () => {
         const result = await apiFetch('/api/test');
         expect(result).toEqual({ data: 42 });
 
-        const { request } = (mockInvoke.mock.calls[0][1] as any);
+        const { request } = mockInvoke.mock.calls[0][1] as NativeHttpFetchArgs;
         expect(request.headers['Authorization']).toBe('Bearer tok123');
         expect(request.headers['Content-Type']).toBe('application/json');
         expect(request.method).toBe('GET');
@@ -52,7 +53,7 @@ describe('apiFetch', () => {
         mockInvoke.mockResolvedValueOnce(jsonResponse({}));
         await apiFetch('/api/open');
 
-        const { request } = (mockInvoke.mock.calls[0][1] as any);
+        const { request } = mockInvoke.mock.calls[0][1] as NativeHttpFetchArgs;
         expect(request.headers['Authorization']).toBeUndefined();
     });
 
@@ -69,7 +70,7 @@ describe('apiFetchProto', () => {
         const result = await apiFetchProto('/api/proto');
         expect(result).toBeInstanceOf(Uint8Array);
 
-        const { request } = (mockInvoke.mock.calls[0][1] as any);
+        const { request } = mockInvoke.mock.calls[0][1] as NativeHttpFetchArgs;
         expect(request.headers['Accept']).toBe('application/x-protobuf');
     });
 
@@ -77,7 +78,7 @@ describe('apiFetchProto', () => {
         mockInvoke.mockResolvedValueOnce({ status: 200, body: [0, 0] });
 
         await apiFetchProto('/api/proto', { method: 'POST', body: new Uint8Array([1, 2]) });
-        const { request } = (mockInvoke.mock.calls[0][1] as any);
+        const { request } = mockInvoke.mock.calls[0][1] as NativeHttpFetchArgs;
         expect(request.headers['Content-Type']).toBe('application/x-protobuf');
     });
 });

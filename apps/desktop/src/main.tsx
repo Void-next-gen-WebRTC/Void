@@ -1,11 +1,10 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { isTauri } from "@tauri-apps/api/core";
 import App from "./App";
 import "./App.css"
 
-const isTauri = !!(window as any).__TAURI_INTERNALS__;
-
-if (isTauri) {
+if (isTauri()) {
   import('@tauri-apps/plugin-log').then(({ debug, error, info, trace, warn }) => {
     // Capture global JS errors into Tauri log file
     window.addEventListener('error', (event) => {
@@ -16,7 +15,7 @@ if (isTauri) {
       error(`Unhandled rejection: ${event.reason}`);
     });
 
-    const safeFormat = (arg: any) => {
+    const safeFormat = (arg: unknown) => {
       if (typeof arg === 'string') return arg;
       if (arg instanceof Error) return arg.stack || arg.message;
       try {

@@ -43,7 +43,7 @@ graph TB
 
     subgraph "void-sfu — public API"
         SFU["Sfu (Arc-cheap handle)"]
-        CFG["SfuConfig<br/>· jitter policy<br/>· interceptors<br/>· codec policy"]
+        CFG["SfuConfig<br/>· interceptors<br/>· codec policy"]
         IDS["Identifier newtypes<br/>PeerId · RoomId<br/>MediaSourceId · DataChannelSourceId"]
     end
 
@@ -51,7 +51,7 @@ graph TB
         NEG["negotiation::<br/>handle_offer / handle_answer / handle_ice"]
         PEERS["DashMap&lt;PeerId, PeerEntry&gt;"]
         ROOMS["DashMap&lt;RoomId, RoomState&gt;"]
-        FWD["forwarder::ForwarderState<br/>RTP relay + JitterBuffer"]
+        FWD["forwarder::ForwarderState<br/>RTP relay (no buffering)"]
         DCFWD["dc_forwarder::DataChannelForwarder<br/>SCTP relay"]
     end
 
@@ -76,7 +76,7 @@ graph TB
 | Module | Role |
 |---|---|
 | `lib.rs` | Public re-exports + crate-level documentation. |
-| `config.rs` | `SfuConfig`, `JitterPolicy`. |
+| `config.rs` | `SfuConfig`. |
 | `id.rs` | `PeerId`, `RoomId`, `MediaSourceId`, `DataChannelSourceId` — `Arc<str>`-backed newtypes. |
 | `models.rs` | Wire-format-agnostic value types (`IceCandidate`, `MediaKind`). |
 | `signal.rs` | `SignalSink` trait + `Outbound` / `RoomEvent` / `RoomObserver`. |
@@ -86,12 +86,11 @@ graph TB
 | `room.rs` | `RoomState` (members + per-room forwarders). |
 | `forwarder.rs` | RTP forwarder + `PeerEntry`. |
 | `dc_forwarder.rs` | Data channel forwarder. |
-| `jitter.rs` | Crate-private `JitterBuffer` (per-track playout smoothing). |
-| `negotiation/` | SDP offer/answer + ICE handling. |
+| `negotiation/` | SDP offer/answer + ICE handling, RTP fan-out (`fanout.rs`), track publication (`tracks.rs`, `catchup.rs`) and removal (`unpublish.rs`). |
 | `rtcp.rs` | Targeted RTCP feedback (PLI/NACK). |
 | `metrics.rs` / `stats.rs` | `MetricsSnapshot`, `ForwardingStats`. |
 
-> **Crate-private internals** (e.g. `JitterBuffer`) are tested inline with `#[cfg(test)] mod tests` next to their source. Anything reachable through the public API is tested from `tests/` (see [tests/README.md](./tests/README.md)).
+> **Crate-private internals** (e.g. the SDP parsing of `negotiation::unpublish`) are tested inline with `#[cfg(test)] mod tests` next to their source. Anything reachable through the public API is tested from `tests/` (see [tests/README.md](./tests/README.md)).
 
 ---
 
@@ -145,11 +144,19 @@ sequenceDiagram
     W-->>N: SDP answer
     N-->>H: Outbound::Answer { sdp } (via SignalSink)
 
-    Note over N,W: on_track callbacks plug ForwarderState<br/>+ JitterBuffer for each remote track
+    Note over N,W: on_track plugs a ForwarderState<br/>for each remote track
 
     H->>S: handle_ice(peer_id, candidate)
-    S-->>H: Outbound::TrackMap { source_peer, track_id, kind }
+    S-->>H: Outbound::TrackMap { source_peer, track_id, stream_id, kind }
+
+    H->>S: handle_offer(peer_id, sdp) — track removed by the publisher
+    S-->>H: Outbound::TrackUnmap { … } to the other members
 ```
+
+### Media forwarding
+
+- **No buffering in the relay.** RTP packets are forwarded as soon as they are read, sequence numbers and timestamps untouched. Reordering, loss concealment and playout smoothing belong to the receivers' jitter buffers (NetEq for audio, the video frame buffer); holding packets in the SFU would only add latency and delay NACK/PLI.
+- **Track removal.** When a publisher stops a track (`removeTrack` on the client), its next offer marks the m-line `recvonly`/`inactive`. `handle_offer` compares the offer's `a=msid` lines with the publisher's forwarders and, for each track no longer sent: stops the source reader, sends `Outbound::TrackUnmap` to the other members, removes the destination tracks from their PeerConnections and renegotiates once per member.
 
 ---
 
@@ -232,8 +239,8 @@ The output lives under `target/doc/void_sfu/index.html`.
 ## Benchmarks (criterion)
 
 The crate ships a [`criterion`](https://github.com/bheisler/criterion.rs) suite that
-profiles the *non-network* hot paths of the SFU: jitter buffer, identifier
-construction, room/peer membership operations, stats aggregation. Real RTP
+profiles the *non-network* hot paths of the SFU: identifier construction,
+room/peer membership operations, stats aggregation. Real RTP
 forwarding (`negotiation::on_track`) cannot be benched in isolation — it
 requires a live `RTCPeerConnection` with negotiated DTLS/SRTP and therefore
 a full I/O stack.
@@ -241,30 +248,19 @@ a full I/O stack.
 ### Run
 
 ```bash
-# Full suite (excluding the jitter bench)
 cargo bench -p void-sfu
-
-# The jitter bench exposes a crate-private type via the `bench` feature
-cargo bench -p void-sfu --features bench --bench jitter
 ```
-
-> The `bench` feature re-exports `JitterBuffer` under `__bench_jitter` so
-> criterion can drive the hot path without promoting it to the stable
-> public API. **Never** enable this feature in a production release.
 
 ### Coverage
 
 | Group | Benchmarks |
 |---|---|
-| `jitter` (feature `bench`) | `jitter_push/opus_20ms_x100`, `jitter_push/vp8_1080p_x60`, `jitter_pop_drain_opus_x100` |
 | `ids` | `peer_id_from_str`, `peer_id_clone_arc_bump`, `media_source_id_from_peer_and_track`, `data_channel_source_id_from_peer_and_label`, `peer_id_hashmap_insert_lookup_1k` |
 | `room_ops` | `sfu_add_peer`, `sfu_join_room_existing` (N ∈ {1, 8, 64}), `sfu_room_members_64`, `sfu_metrics_snapshot_50x32` |
 | `stats` | `forwarding_stats_update`, `forwarding_stats_bandwidth_bps` |
 
-### Frame sizes used
+### Scenario sizes
 
-- **Opus 20 ms @ 48 kHz**: ~160 B payload, timestamp step = 960.
-- **VP8 1080p / 30 fps @ 90 kHz**: ~1100 B payload, timestamp step = 3000.
 - **Membership**: rooms of 1, 8 and 64 peers (covers 1↔1, small meeting,
   community-sized server).
 - **`metrics_snapshot`**: 50 rooms × 32 peers — mid-tier server profile.
@@ -310,28 +306,6 @@ Use them as **regression detectors**, not as absolute SLA targets.
 > essentially free; if it ever became expensive, our entire metrics layer
 > would be wrong before the SFU itself slowed down.
 
-#### Jitter buffer (`jitter` group, feature `bench`)
-
-Each `jitter_push` bench pushes a *burst* of packets one after the other —
-the reported time is for the entire burst.
-
-| Hot path | Burst | Median | Throughput | Per-packet cost |
-|---|---|---|---|---|
-| `jitter_push/opus_20ms_x100` | 100 × 160 B | **≈ 10.6 µs** | 1.41 GiB/s | ~106 ns / pkt |
-| `jitter_push/vp8_1080p_x60` | 60 × 1100 B | **≈ 7.97 µs** | 7.71 GiB/s | ~133 ns / pkt |
-| `jitter_pop_drain_opus_x100` | 100 packets | **≈ 946 ns** | — | ~9.5 ns / pop |
-
-> **Sanity check.** A real participant pushing Opus at 50 packets / s
-> consumes ~5 µs / s of CPU in the jitter buffer — completely negligible
-> compared to the SRTP / DTLS work above it.
->
-> **Plain-language take.** The jitter buffer's job is to smooth out the
-> network's hiccups so voice doesn't crackle. For a single talking
-> participant the buffer eats **5 microseconds of CPU per second** — that's
-> 0.0005 % of a CPU core. Even hosting 1 000 simultaneous talkers on a
-> single core would only consume ~0.5 % of that core in the jitter layer.
-> The buffer's behaviour is the *real* cost — its CPU footprint is not.
-
 #### Room operations (`room_ops` group)
 
 | Hot path | Median | Comment |
@@ -365,7 +339,7 @@ Criterion publishes two families of figures: **time per call** and
 |---|---|---|---|
 | Nanosecond | `ns` | 10⁻⁹ s = 0.000 000 001 s | A few CPU cycles. ~0.3 ns / cycle on a 3 GHz core. |
 | Microsecond | `µs` | 10⁻⁶ s = 1 000 ns | Roughly one Linux syscall round-trip. |
-| Millisecond | `ms` | 10⁻³ s = 1 000 µs | 30 ms is **the SFU jitter window**; 16 ms is one 60 fps frame. |
+| Millisecond | `ms` | 10⁻³ s = 1 000 µs | 20 ms is one Opus frame; 16 ms is one 60 fps frame. |
 
 > **Quick ladder.** 1 s → 1 000 ms → 1 000 000 µs → 1 000 000 000 ns.
 
@@ -379,15 +353,15 @@ Criterion publishes two families of figures: **time per call** and
 #### How to read a criterion line
 
 ```
-jitter/jitter_push/opus_20ms_x100
-                        time:   [10.50 µs 10.58 µs 10.67 µs]
-                        thrpt:  [1.40 GiB/s 1.41 GiB/s 1.42 GiB/s]
+stats/forwarding_stats_update
+                        time:   [33.7 ns 33.9 ns 34.1 ns]
+                        thrpt:  [29.3 Melem/s 29.5 Melem/s 29.7 Melem/s]
 ```
 
 - **`time:`** lower / median / upper bound of a 95 % confidence interval.
   Use the **middle** value as the reference.
-- **`thrpt:`** same span expressed as `Throughput::Bytes` ÷ time. Higher is
-  better.
+- **`thrpt:`** same span expressed as the throughput the bench declares
+  (here `Throughput::Elements`) ÷ time. Higher is better.
 
 > **Tip.** Treat any local-machine swing of more than ~5 % as a real
 > regression worth investigating. Less than that is warm-up / scheduling
@@ -451,7 +425,7 @@ Le serveur de signalisation (`packages/signaling-server`) embarquait jadis **à 
 | Module | Rôle |
 |---|---|
 | `lib.rs` | Re-exports publics + documentation au niveau crate. |
-| `config.rs` | `SfuConfig`, `JitterPolicy`. |
+| `config.rs` | `SfuConfig`. |
 | `id.rs` | `PeerId`, `RoomId`, `MediaSourceId`, `DataChannelSourceId` — newtypes basés sur `Arc<str>`. |
 | `models.rs` | Types valeur indépendants du format de fil (`IceCandidate`, `MediaKind`). |
 | `signal.rs` | Trait `SignalSink` + `Outbound` / `RoomEvent` / `RoomObserver`. |
@@ -461,12 +435,16 @@ Le serveur de signalisation (`packages/signaling-server`) embarquait jadis **à 
 | `room.rs` | `RoomState` (membres + forwarders par salle). |
 | `forwarder.rs` | Forwarder RTP + `PeerEntry`. |
 | `dc_forwarder.rs` | Forwarder de data channel. |
-| `jitter.rs` | `JitterBuffer` privé au crate (lissage du playout par track). |
-| `negotiation/` | Gestion offer/answer SDP + ICE. |
+| `negotiation/` | Gestion offer/answer SDP + ICE, fan-out RTP (`fanout.rs`), publication de tracks (`tracks.rs`, `catchup.rs`) et retrait (`unpublish.rs`). |
 | `rtcp.rs` | Feedback RTCP ciblé (PLI/NACK). |
 | `metrics.rs` / `stats.rs` | `MetricsSnapshot`, `ForwardingStats`. |
 
-> Les **internes privés au crate** (ex : `JitterBuffer`) sont testés en inline via `#[cfg(test)] mod tests` à côté de leur source. Tout ce qui passe par l'API publique est testé depuis `tests/` (voir [tests/README.md](./tests/README.md)).
+### Relais média
+
+- **Aucun buffering dans le relais.** Les paquets RTP sont relayés dès leur lecture, numéros de séquence et timestamps intacts. Le réordonnancement, le masquage des pertes et le lissage du playout relèvent des jitter buffers des récepteurs (NetEq pour l'audio, frame buffer vidéo) ; retenir les paquets dans la SFU ne ferait qu'ajouter de la latence et retarder NACK/PLI.
+- **Retrait d'une track.** Quand un émetteur arrête une track (`removeTrack` côté client), sa prochaine offre passe la m-line en `recvonly`/`inactive`. `handle_offer` compare les lignes `a=msid` de l'offre aux forwarders de l'émetteur et, pour chaque track qui n'est plus envoyée : arrête le lecteur source, envoie `Outbound::TrackUnmap` aux autres membres, retire les tracks de destination de leurs PeerConnections et renégocie une fois par membre.
+
+> Les **internes privés au crate** (ex : le parsing SDP de `negotiation::unpublish`) sont testés en inline via `#[cfg(test)] mod tests` à côté de leur source. Tout ce qui passe par l'API publique est testé depuis `tests/` (voir [tests/README.md](./tests/README.md)).
 
 ---
 
@@ -521,39 +499,28 @@ Sortie : `target/doc/void_sfu/index.html`.
 ## Benchmarks (criterion)
 
 Le crate embarque une suite [`criterion`](https://github.com/bheisler/criterion.rs)
-qui mesure les chemins critiques *non-réseau* de la SFU : buffer de gigue,
-construction d'identifiants, opérations de membership room/peer, agrégation de
-stats. Le forwarding RTP réel (`negotiation::on_track`) ne peut pas être
+qui mesure les chemins critiques *non-réseau* de la SFU : construction
+d'identifiants, opérations de membership room/peer, agrégation de stats.
+Le forwarding RTP réel (`negotiation::on_track`) ne peut pas être
 benché en isolation — il requiert une `RTCPeerConnection` vivante avec
 DTLS/SRTP négociés, donc une stack I/O complète.
 
 ### Lancement
 
 ```bash
-# Suite complète (sans le bench jitter)
 cargo bench -p void-sfu
-
-# Le bench jitter expose un type interne via la feature `bench`
-cargo bench -p void-sfu --features bench --bench jitter
 ```
-
-> La feature `bench` ré-exporte `JitterBuffer` sous `__bench_jitter` pour que
-> criterion puisse driver le hot path sans en faire une API publique stable.
-> Cette feature **ne doit jamais** être activée dans une release de production.
 
 ### Couverture
 
 | Groupe | Benchmarks |
 |---|---|
-| `jitter` (feature `bench`) | `jitter_push/opus_20ms_x100`, `jitter_push/vp8_1080p_x60`, `jitter_pop_drain_opus_x100` |
 | `ids` | `peer_id_from_str`, `peer_id_clone_arc_bump`, `media_source_id_from_peer_and_track`, `data_channel_source_id_from_peer_and_label`, `peer_id_hashmap_insert_lookup_1k` |
 | `room_ops` | `sfu_add_peer`, `sfu_join_room_existing` (N ∈ {1, 8, 64}), `sfu_room_members_64`, `sfu_metrics_snapshot_50x32` |
 | `stats` | `forwarding_stats_update`, `forwarding_stats_bandwidth_bps` |
 
-### Tailles de frames utilisées
+### Tailles des scénarios
 
-- **Opus 20 ms @ 48 kHz** : payload ~160 B, pas de timestamp = 960.
-- **VP8 1080p / 30 fps @ 90 kHz** : payload ~1100 B, pas de timestamp = 3000.
 - **Membership** : rooms de 1, 8 et 64 pairs (couvre 1↔1, petite réunion,
   serveur communautaire).
 - **`metrics_snapshot`** : 50 rooms × 32 pairs ~ profil serveur mid-tier.
@@ -585,21 +552,6 @@ absolues.
 > **moins de 0,2 %** du budget d'une frame Opus 20 ms même à 200 paquets / s
 > par destination.
 
-#### Buffer de gigue (groupe `jitter`, feature `bench`)
-
-Chaque bench `jitter_push` empile une *rafale* de paquets — le temps
-rapporté couvre la rafale entière.
-
-| Hot path | Rafale | Médiane | Throughput | Coût par paquet |
-|---|---|---|---|---|
-| `jitter_push/opus_20ms_x100` | 100 × 160 B | **≈ 10.6 µs** | 1.41 GiB/s | ~106 ns / pkt |
-| `jitter_push/vp8_1080p_x60` | 60 × 1100 B | **≈ 7.97 µs** | 7.71 GiB/s | ~133 ns / pkt |
-| `jitter_pop_drain_opus_x100` | 100 paquets | **≈ 946 ns** | — | ~9.5 ns / pop |
-
-> **Vérification de bon sens.** Un participant réel qui pousse de l'Opus à
-> 50 paquets / s consomme ~5 µs / s de CPU dans le buffer de gigue —
-> totalement négligeable comparé au travail SRTP / DTLS au-dessus.
-
 #### Opérations de room (groupe `room_ops`)
 
 | Hot path | Médiane | Commentaire |
@@ -625,7 +577,7 @@ benches ne mesurent *que* du calcul CPU — aucun syscall, aucun I/O.
 |---|---|---|---|
 | Nanoseconde | `ns` | 10⁻⁹ s = 0,000 000 001 s | Quelques cycles CPU. ~0,3 ns / cycle à 3 GHz. |
 | Microseconde | `µs` | 10⁻⁶ s = 1 000 ns | Environ un aller-retour de syscall sous Linux. |
-| Milliseconde | `ms` | 10⁻³ s = 1 000 µs | 30 ms = **fenêtre de gigue de la SFU** ; 16 ms = une frame à 60 fps. |
+| Milliseconde | `ms` | 10⁻³ s = 1 000 µs | 20 ms = une frame Opus ; 16 ms = une frame à 60 fps. |
 
 > **Échelle rapide.** 1 s → 1 000 ms → 1 000 000 µs → 1 000 000 000 ns.
 
@@ -639,15 +591,15 @@ benches ne mesurent *que* du calcul CPU — aucun syscall, aucun I/O.
 #### Comment lire une ligne criterion
 
 ```
-jitter/jitter_push/opus_20ms_x100
-                        time:   [10.50 µs 10.58 µs 10.67 µs]
-                        thrpt:  [1.40 GiB/s 1.41 GiB/s 1.42 GiB/s]
+stats/forwarding_stats_update
+                        time:   [33.7 ns 33.9 ns 34.1 ns]
+                        thrpt:  [29.3 Melem/s 29.5 Melem/s 29.7 Melem/s]
 ```
 
 - **`time:`** borne basse / médiane / borne haute d'un intervalle de
   confiance à 95 %. Utiliser la valeur **du milieu** comme référence.
-- **`thrpt:`** le même intervalle exprimé en `Throughput::Bytes` ÷ temps.
-  Plus c'est grand, mieux c'est.
+- **`thrpt:`** le même intervalle exprimé selon le throughput déclaré par le
+  bench (ici `Throughput::Elements`) ÷ temps. Plus c'est grand, mieux c'est.
 
 > **Astuce.** Tout écart local supérieur à ~5 % entre deux runs sur la même
 > machine mérite enquête ; en-dessous, c'est du bruit warm-up / scheduling.
