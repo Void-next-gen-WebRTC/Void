@@ -1,6 +1,6 @@
 [package]
 name = "desktop"
-version = "0.1.23"
+version = "0.1.24"
 description = "A Tauri App"
 authors = ["Raphael Taibi"]
 edition = "2021"
@@ -50,4 +50,3 @@ log = "0.4"
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.38"
 windows = { version = "0.61", features = ["Win32_System_Com"] }
-
